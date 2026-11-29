@@ -35,6 +35,7 @@ public sealed class CubeMovement : MonoBehaviour
 
     private Rigidbody body;
     private TargetSelection targetSelection;
+    private GameMenu gameMenu;
     private BoxCollider box;
     private Vector2 direction;
     private bool jumpRequested;
@@ -74,6 +75,7 @@ public sealed class CubeMovement : MonoBehaviour
     {
         body = GetComponent<Rigidbody>();
         targetSelection = GetComponent<TargetSelection>();
+        gameMenu = GetComponent<GameMenu>();
         box = GetComponent<BoxCollider>();
         facingYaw = transform.eulerAngles.y;
         if (orbitCamera != null)
@@ -231,7 +233,8 @@ public sealed class CubeMovement : MonoBehaviour
 
         bool orbiting = mouse.leftButton.isPressed && !leftPressBlocksOrbit;
         if (mouse.rightButton.wasPressedThisFrame)
-            rightPressBlocksSteering = Keyboard.current?.shiftKey.isPressed == true &&
+            rightPressBlocksSteering = (Keyboard.current?.shiftKey.isPressed == true ||
+                (gameMenu != null && gameMenu.IsCharacterEquipmentOpen)) &&
                 EventSystem.current != null && EventSystem.current.IsPointerOverGameObject(mouse.deviceId);
 
         bool turning = mouse.rightButton.isPressed && !rightPressBlocksSteering;

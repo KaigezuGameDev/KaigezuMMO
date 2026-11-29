@@ -16,8 +16,10 @@ public sealed class GameMenu : MonoBehaviour
     private RenderTexture blurredFrame;
     private float previousTimeScale;
     private BindingsMenu bindings;
+    private CharacterEquipmentMenu characterEquipment;
 
     public static bool IsOpen { get; private set; }
+    public bool IsCharacterEquipmentOpen => characterEquipment != null && characterEquipment.gameObject.activeSelf;
 
     private void Awake()
     {
@@ -28,6 +30,9 @@ public sealed class GameMenu : MonoBehaviour
     private void Update()
     {
         GameBindings.RefreshInput();
+        if (!IsOpen && GameBindings.Pressed(GameBindings.Action.Character))
+            ToggleCharacterEquipment();
+
         if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
             return;
 
@@ -43,6 +48,22 @@ public sealed class GameMenu : MonoBehaviour
         }
         else if (menu != null && (targetSelection == null || !targetSelection.ClearSelection()))
             Open();
+    }
+
+    private void ToggleCharacterEquipment()
+    {
+        if (characterEquipment == null)
+        {
+            var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
+            if (canvas == null)
+                return;
+
+            var skills = GetComponent<PlayerSkills>();
+            var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
+            characterEquipment = CharacterEquipmentMenu.Create(canvas, transform, GetComponent<SwordEquipment>(),
+                skills != null ? skills.BasicAttackIcon : null, label != null ? label.font : null);
+        }
+        characterEquipment.Toggle();
     }
 
     private void OpenBindings()
@@ -66,6 +87,8 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Open()
     {
+        if (characterEquipment != null)
+            characterEquipment.Close();
         IsOpen = true;
         previousTimeScale = Time.timeScale;
         Time.timeScale = 0f;
@@ -140,5 +163,10 @@ public sealed class GameMenu : MonoBehaviour
         }
     }
 
-    private void OnDisable() => Resume();
+    private void OnDisable()
+    {
+        if (characterEquipment != null)
+            characterEquipment.Close();
+        Resume();
+    }
 }

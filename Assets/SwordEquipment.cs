@@ -20,7 +20,21 @@ public sealed class SwordEquipment : MonoBehaviour
     private int pendingState;
     private bool drawn;
     private bool attackAfterDraw;
+    private bool equipped = true;
     public bool IsBusy => pendingState != 0;
+
+    public void SetEquipped(bool value)
+    {
+        if (sword == null || backMount == null || equipped == value)
+            return;
+
+        equipped = value;
+        pendingState = 0;
+        attackAfterDraw = false;
+        animator.SetLayerWeight(equipmentLayer, 0f);
+        AttachSword(false);
+        sword.gameObject.SetActive(value);
+    }
 
     private void Awake()
     {
@@ -38,7 +52,7 @@ public sealed class SwordEquipment : MonoBehaviour
 
     private void Update()
     {
-        if (GameMenu.IsOpen || pendingState != 0 || !GameBindings.Pressed(GameBindings.Action.Sword))
+        if (!equipped || GameMenu.IsOpen || pendingState != 0 || !GameBindings.Pressed(GameBindings.Action.Sword))
             return;
 
         Play(drawn ? SheatheState : DrawState);
@@ -46,7 +60,7 @@ public sealed class SwordEquipment : MonoBehaviour
 
     public bool TryBasicAttack()
     {
-        if (!isActiveAndEnabled || pendingState != 0 || !animator.HasState(equipmentLayer, AttackState))
+        if (!equipped || !isActiveAndEnabled || pendingState != 0 || !animator.HasState(equipmentLayer, AttackState))
             return false;
 
         attackAfterDraw = !drawn;

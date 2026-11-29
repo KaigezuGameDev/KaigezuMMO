@@ -24,6 +24,17 @@ public sealed class PlayerSkills : MonoBehaviour
     private double hideTargetWarningAt;
     private double hideRangeWarningAt;
 
+    public Sprite BasicAttackIcon
+    {
+        get
+        {
+            foreach (var slot in slots)
+                if (slot.AssignedSkill == SkillBarSlot.Skill.BasicAttack)
+                    return slot.Icon;
+            return null;
+        }
+    }
+
     public static float CooldownDuration(SkillBarSlot.Skill skill) => skill switch
     {
         SkillBarSlot.Skill.BasicAttack => AttackCooldown,

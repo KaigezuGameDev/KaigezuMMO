@@ -1,0 +1,356 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Slot = EquipmentLoadout.Slot;
+
+public sealed class CharacterEquipmentMenu : MonoBehaviour
+{
+    private static readonly Color32 Frame = new(66, 83, 108, 255);
+    private static readonly Color32 Surface = new(24, 31, 45, 255);
+    private static readonly Color32 SlotBackground = new(32, 45, 65, 255);
+    private static readonly Color32 Muted = new(171, 186, 209, 255);
+    private static readonly (Slot type, string label)[] Left =
+    {
+        (Slot.Helmet, "Шлем"), (Slot.Shoulders, "Наплечники"), (Slot.Chest, "Броня"),
+        (Slot.Belt, "Пояс"), (Slot.Legs, "Штаны"), (Slot.Boots, "Ботинки")
+    };
+    private static readonly (Slot type, string label)[] Right =
+    {
+        (Slot.Necklace, "Ожерелье"), (Slot.Earring, "Серьга"), (Slot.Earring, "Серьга"),
+        (Slot.Ring, "Кольцо"), (Slot.Ring, "Кольцо"), (Slot.Bracers, "Наручи")
+    };
+
+    private sealed class CellView
+    {
+        public EquipmentLoadout.Cell Cell;
+        public Image Border;
+        public Image Icon;
+        public Sprite SlotIcon;
+    }
+
+    private readonly List<CellView> cells = new();
+    private readonly List<Mesh> bakedMeshes = new();
+    private EquipmentLoadout loadout;
+    private SwordEquipment sword;
+    private RectTransform canvasRect;
+    private Transform player;
+    private Font font;
+    private GameObject preview;
+    private RawImage portrait;
+    private RenderTexture portraitTexture;
+    private RectTransform tooltip;
+    private Text tooltipName;
+    private Text tooltipQuality;
+    private RectTransform ghost;
+    private EquipmentLoadout.Cell source;
+
+    public static CharacterEquipmentMenu Create(Canvas canvas, Transform player, SwordEquipment sword, Sprite icon, Font font)
+    {
+        var menuObject = new GameObject("Character Equipment", typeof(RectTransform), typeof(CharacterEquipmentMenu));
+        menuObject.transform.SetParent(canvas.rootCanvas.transform, false);
+        var menu = menuObject.GetComponent<CharacterEquipmentMenu>();
+        menu.canvasRect = (RectTransform)canvas.rootCanvas.transform;
+        menu.player = player;
+        menu.sword = sword;
+        menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        menu.loadout = new EquipmentLoadout(icon);
+        menu.loadout.Changed += menu.OnLoadoutChanged;
+        menu.Build();
+        menuObject.SetActive(false);
+        return menu;
+    }
+
+    public void Toggle()
+    {
+        if (gameObject.activeSelf)
+        {
+            Close();
+            return;
+        }
+        transform.SetAsLastSibling();
+        gameObject.SetActive(true);
+        RefreshCells();
+        RebuildPreview();
+    }
+
+    public void Close() => gameObject.SetActive(false);
+
+    private void Build()
+    {
+        var panel = (RectTransform)transform;
+        Place(panel, Vector2.zero, 574, 576);
+        panel.gameObject.AddComponent<Image>().color = Surface;
+        var header = Box(panel, "Шапка", new Vector2(0, 262), new Vector2(574, 52), SlotBackground);
+        MakeText(header, "Персонаж", Vector2.zero, 470, 45, 25, TextAnchor.MiddleCenter, Color.white, true);
+        var close = Box(header, "Закрыть", new Vector2(259, 0), new Vector2(33, 33), Surface);
+        var closeButton = close.gameObject.AddComponent<Button>();
+        closeButton.targetGraphic = close.GetComponent<Image>();
+        closeButton.navigation = new Navigation { mode = Navigation.Mode.None };
+        closeButton.onClick.AddListener(Close);
+        MakeText(close, "×", Vector2.zero, 33, 33, 25, TextAnchor.MiddleCenter, Color.white);
+
+        var viewport = Box(panel, "Портрет", new Vector2(0, 19), new Vector2(261, 410), Frame);
+        var display = new GameObject("Модель персонажа", typeof(RectTransform), typeof(RawImage));
+        display.transform.SetParent(viewport, false);
+        Place((RectTransform)display.transform, Vector2.zero, 257, 406);
+        portrait = display.GetComponent<RawImage>();
+        portrait.raycastTarget = false;
+
+        for (int i = 0; i < Left.Length; i++)
+        {
+            float y = 194 - 68 * i;
+            MakeCell(panel, new EquipmentLoadout.Cell(Left[i].type), Left[i].label, -212, y);
+            MakeCell(panel, new EquipmentLoadout.Cell(Right[i].type), Right[i].label, 212, y);
+        }
+        MakeCell(panel, loadout.Weapon, "Оружие", 0, -221);
+        MakeCell(panel, loadout.BagCell, "Ячейка сумки", 212, -221);
+
+        tooltip = Box(panel, "Подсказка предмета", Vector2.zero, new Vector2(338, 68), new Color32(16, 23, 36, 250));
+        tooltip.GetComponent<Image>().raycastTarget = false;
+        tooltipName = MakeText(tooltip, "", new Vector2(0, 13), 310, 24, 17, TextAnchor.MiddleLeft, Color.white, true);
+        tooltipQuality = MakeText(tooltip, "", new Vector2(0, -13), 310, 22, 15, TextAnchor.MiddleLeft, Muted);
+        tooltip.gameObject.SetActive(false);
+    }
+
+    private void MakeCell(RectTransform panel, EquipmentLoadout.Cell cell, string label, float x, float y)
+    {
+        var outer = Box(panel, label, new Vector2(x, y), new Vector2(49, 49), Frame);
+        var inner = Box(outer, "Фон", Vector2.zero, new Vector2(45, 45), SlotBackground);
+        inner.GetComponent<Image>().raycastTarget = false;
+        var icon = Box(inner, "Иконка", Vector2.zero, new Vector2(39, 39), Color.white).GetComponent<Image>();
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        MakeText(panel, label, new Vector2(x, y - 33), 140, 18, 13, TextAnchor.MiddleCenter, Muted);
+        cells.Add(new CellView
+        {
+            Cell = cell,
+            Border = outer.GetComponent<Image>(),
+            Icon = icon,
+            SlotIcon = Resources.Load<Sprite>("EquipmentSlotIcons/" + cell.Type)
+        });
+
+        var trigger = outer.gameObject.AddComponent<EventTrigger>();
+        AddEvent(trigger, EventTriggerType.PointerEnter, e => ShowItem(cell, e));
+        AddEvent(trigger, EventTriggerType.PointerExit, _ => HideTooltip());
+        AddEvent(trigger, EventTriggerType.BeginDrag, e => BeginDrag(cell, e));
+        AddEvent(trigger, EventTriggerType.Drag, MoveDrag);
+        AddEvent(trigger, EventTriggerType.Drop, e =>
+        {
+            if (e.button == PointerEventData.InputButton.Left)
+                loadout.TryTransfer(source, cell);
+        });
+        AddEvent(trigger, EventTriggerType.EndDrag, _ => EndDrag());
+    }
+
+    private static void AddEvent(EventTrigger trigger, EventTriggerType type, System.Action<PointerEventData> handler)
+    {
+        var entry = new EventTrigger.Entry { eventID = type };
+        entry.callback.AddListener(data => handler((PointerEventData)data));
+        trigger.triggers.Add(entry);
+    }
+
+    private void ShowItem(EquipmentLoadout.Cell cell, PointerEventData pointer)
+    {
+        var item = cell.Content;
+        if (item == null || ghost != null)
+            return;
+        tooltipName.text = item.Name;
+        tooltipName.color = item.QualityColor;
+        tooltipQuality.text = item.Quality;
+        tooltip.gameObject.SetActive(true);
+        MoveTooltip(pointer);
+    }
+
+    private void MoveTooltip(PointerEventData pointer)
+    {
+        if (!tooltip.gameObject.activeSelf || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+            canvasRect, pointer.position, pointer.enterEventCamera, out Vector2 point))
+            return;
+        Vector2 half = tooltip.rect.size * 0.5f;
+        var bounds = canvasRect.rect;
+        point += new Vector2(12, 14) + half;
+        point.x = Mathf.Clamp(point.x, bounds.xMin + half.x, bounds.xMax - half.x);
+        point.y = Mathf.Clamp(point.y, bounds.yMin + half.y, bounds.yMax - half.y);
+        tooltip.position = canvasRect.TransformPoint(point);
+    }
+
+    private void HideTooltip() => tooltip.gameObject.SetActive(false);
+
+    private void BeginDrag(EquipmentLoadout.Cell cell, PointerEventData pointer)
+    {
+        if (pointer.button != PointerEventData.InputButton.Left || cell.Content == null || ghost != null)
+            return;
+        source = cell;
+        HideTooltip();
+        ghost = Box((RectTransform)transform, "Перенос предмета", Vector2.zero, new Vector2(45, 45), Color.white);
+        var previewIcon = ghost.GetComponent<Image>();
+        previewIcon.sprite = cell.Content.Icon;
+        previewIcon.preserveAspect = true;
+        previewIcon.raycastTarget = false;
+        MoveDrag(pointer);
+    }
+
+    private void MoveDrag(PointerEventData pointer)
+    {
+        if (ghost != null && RectTransformUtility.ScreenPointToWorldPointInRectangle(canvasRect, pointer.position,
+            pointer.pressEventCamera, out var point))
+            ghost.position = point;
+    }
+
+    private void EndDrag()
+    {
+        if (ghost != null)
+            Destroy(ghost.gameObject);
+        ghost = null;
+        source = null;
+    }
+
+    private void RefreshCells()
+    {
+        foreach (var view in cells)
+        {
+            var item = view.Cell.Content;
+            view.Icon.sprite = item?.Icon ?? view.SlotIcon;
+            view.Icon.enabled = view.Icon.sprite != null;
+            view.Icon.color = item != null ? Color.white : new Color(0.75f, 0.82f, 0.94f, 0.32f);
+            view.Border.color = item?.QualityColor ?? Frame;
+        }
+    }
+
+    private void OnLoadoutChanged()
+    {
+        if (sword != null)
+            sword.SetEquipped(loadout.Weapon.Content == loadout.Sword);
+        RefreshCells();
+        if (isActiveAndEnabled)
+            RebuildPreview();
+    }
+
+    private void RebuildPreview()
+    {
+        ClearPreview();
+        // Render a snapshot of the visible meshes, without duplicating the player or its scripts.
+        preview = new GameObject("Character Portrait Stage");
+        preview.transform.position = new Vector3(0, 500, 0);
+        const int previewLayer = 30;
+        var bounds = new Bounds();
+        bool hasBounds = false;
+        foreach (var renderer in player.GetComponentsInChildren<Renderer>())
+        {
+            if (!renderer.enabled)
+                continue;
+            Mesh mesh;
+            if (renderer is SkinnedMeshRenderer skinned)
+            {
+                mesh = new Mesh();
+                skinned.BakeMesh(mesh);
+                bakedMeshes.Add(mesh);
+            }
+            else if (renderer.TryGetComponent<MeshFilter>(out var filter))
+                mesh = filter.sharedMesh;
+            else
+                continue;
+            if (mesh == null)
+                continue;
+
+            var model = new GameObject(renderer.name, typeof(MeshFilter), typeof(MeshRenderer));
+            model.layer = previewLayer;
+            model.transform.SetParent(preview.transform, false);
+            model.transform.localPosition = player.InverseTransformPoint(renderer.transform.position);
+            model.transform.localRotation = Quaternion.Inverse(player.rotation) * renderer.transform.rotation;
+            var playerScale = player.lossyScale;
+            var scale = renderer.transform.lossyScale;
+            model.transform.localScale = new Vector3(scale.x / playerScale.x, scale.y / playerScale.y, scale.z / playerScale.z);
+            model.GetComponent<MeshFilter>().sharedMesh = mesh;
+            var portraitRenderer = model.GetComponent<MeshRenderer>();
+            portraitRenderer.sharedMaterials = renderer.sharedMaterials;
+            portraitRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Bounds part = portraitRenderer.bounds;
+            if (hasBounds) bounds.Encapsulate(part);
+            else { bounds = part; hasBounds = true; }
+        }
+
+        var cameraObject = new GameObject("Character Portrait Camera", typeof(Camera));
+        cameraObject.transform.SetParent(preview.transform, false);
+        var camera = cameraObject.GetComponent<Camera>();
+        Vector3 center = hasBounds ? bounds.center : preview.transform.position;
+        camera.transform.position = center + new Vector3(1.9f, 0.25f, 5f);
+        camera.transform.LookAt(center);
+        camera.orthographic = true;
+        camera.orthographicSize = Mathf.Max(0.7f, bounds.extents.y * 1.18f, bounds.extents.x * 1.65f);
+        camera.nearClipPlane = 0.1f;
+        camera.farClipPlane = 12f;
+        camera.clearFlags = CameraClearFlags.SolidColor;
+        camera.backgroundColor = new Color32(22, 34, 51, 255);
+        camera.cullingMask = 1 << previewLayer;
+        if (portraitTexture == null)
+        {
+            portraitTexture = new RenderTexture(384, 608, 24);
+            portrait.texture = portraitTexture;
+        }
+        camera.targetTexture = portraitTexture;
+    }
+
+    private void ClearPreview()
+    {
+        if (preview != null)
+        {
+            preview.SetActive(false);
+            Destroy(preview);
+            preview = null;
+        }
+        foreach (var mesh in bakedMeshes)
+            Destroy(mesh);
+        bakedMeshes.Clear();
+    }
+
+    private void OnDisable()
+    {
+        EndDrag();
+        if (tooltip != null)
+            HideTooltip();
+        ClearPreview();
+    }
+
+    private void OnDestroy()
+    {
+        if (portraitTexture != null)
+        {
+            portraitTexture.Release();
+            Destroy(portraitTexture);
+        }
+    }
+
+    private static RectTransform Box(RectTransform parent, string name, Vector2 position, Vector2 size, Color color)
+    {
+        var image = new GameObject(name, typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+        image.transform.SetParent(parent, false);
+        Place(image.rectTransform, position, size.x, size.y);
+        image.color = color;
+        return image.rectTransform;
+    }
+
+    private Text MakeText(RectTransform parent, string value, Vector2 position, float width, float height,
+        int size, TextAnchor alignment, Color color, bool bold = false)
+    {
+        var label = new GameObject("Текст", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
+        label.transform.SetParent(parent, false);
+        Place(label.rectTransform, position, width, height);
+        label.font = font;
+        label.fontSize = size;
+        label.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+        label.alignment = alignment;
+        label.color = color;
+        label.text = value;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private static void Place(RectTransform rect, Vector2 position, float width, float height)
+    {
+        rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(0.5f, 0.5f);
+        rect.anchoredPosition = position;
+        rect.sizeDelta = new Vector2(width, height);
+    }
+}

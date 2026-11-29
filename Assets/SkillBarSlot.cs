@@ -19,6 +19,7 @@ public sealed class SkillBarSlot : MonoBehaviour, IPointerDownHandler, IPointerC
     private int cooldownTenths;
 
     public Skill AssignedSkill => skill;
+    public Sprite Icon => icon != null ? icon.sprite : null;
     public int SlotNumber { get; private set; }
 
     public void SetCooldown(float seconds)
