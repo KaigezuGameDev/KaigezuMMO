@@ -39,12 +39,13 @@ public sealed class EquipmentLoadout
     public Cell Weapon { get; } = new(Slot.Weapon);
     public Cell EquippedBag { get; } = new(Slot.Bag);
     private readonly Cell[] inventory = new Cell[MaxCapacity];
+    private readonly Dictionary<Slot, Item> berserkerArmor = new();
     public IReadOnlyList<Cell> Inventory => inventory;
     public int Capacity => EquippedBag.Content.Capacity;
     public Item Sword { get; }
     public event Action Changed;
 
-    public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon)
+    public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon, bool includeBerserkerArmor = false)
     {
         Sword = new Item("Двуручный меч яростного берсерка", "Добротный",
             new Color32(119, 220, 129, 255), swordIcon, Slot.Weapon);
@@ -55,6 +56,27 @@ public sealed class EquipmentLoadout
             new Color32(119, 220, 129, 255), bagIcon, Slot.Bag, 16);
         inventory[0].Content = new Item("Вместительная сумка", "Необычное",
             new Color32(105, 170, 255, 255), bagIcon, Slot.Bag, MaxCapacity);
+
+        if (includeBerserkerArmor)
+        {
+            AddArmor(Slot.Helmet, "Шлем");
+            AddArmor(Slot.Chest, "Нагрудник");
+            AddArmor(Slot.Legs, "Штаны");
+            AddArmor(Slot.Belt, "Пояс");
+            AddArmor(Slot.Boots, "Ботинки");
+        }
+    }
+
+    public bool IsBerserkerArmorEquipped(Cell cell) =>
+        berserkerArmor.TryGetValue(cell.Type, out Item item) && cell.Content == item;
+
+    private void AddArmor(Slot slot, string name)
+    {
+        Sprite icon = Resources.Load<Sprite>("EquipmentSlotIcons/" + slot);
+        var item = new Item(name + " яростного берсерка", "Добротный",
+            new Color32(119, 220, 129, 255), icon, slot);
+        berserkerArmor.Add(slot, item);
+        FirstFreeCell().Content = item;
     }
 
     public Cell FirstFreeCell()

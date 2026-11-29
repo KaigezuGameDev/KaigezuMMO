@@ -1,0 +1,37 @@
+using UnityEngine;
+using Slot = EquipmentLoadout.Slot;
+
+public sealed class ModularArmorVisual : MonoBehaviour
+{
+    [SerializeField] private GameObject helmet;
+    [SerializeField] private GameObject hair;
+    [SerializeField] private GameObject chest;
+    [SerializeField] private GameObject gloves;
+    [SerializeField] private GameObject belt;
+    [SerializeField] private GameObject legs;
+    [SerializeField] private GameObject boots;
+
+    public void SetEquipped(Slot slot, bool equipped)
+    {
+        switch (slot)
+        {
+            case Slot.Helmet:
+                helmet.SetActive(equipped);
+                hair.SetActive(!equipped);
+                break;
+            case Slot.Chest:
+                chest.SetActive(equipped);
+                gloves.SetActive(equipped);
+                break;
+            case Slot.Belt:
+                belt.SetActive(equipped);
+                break;
+            case Slot.Legs:
+                legs.SetActive(equipped);
+                break;
+            case Slot.Boots:
+                boots.SetActive(equipped);
+                break;
+        }
+    }
+}

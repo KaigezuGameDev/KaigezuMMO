@@ -36,6 +36,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private readonly List<Mesh> bakedMeshes = new();
     private EquipmentLoadout loadout;
     private SwordEquipment sword;
+    private ModularArmorVisual armor;
     private RectTransform canvasRect;
     private Transform player;
     private Font font;
@@ -60,10 +61,11 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.canvasRect = (RectTransform)canvas.rootCanvas.transform;
         menu.player = player;
         menu.sword = sword;
+        menu.armor = player.GetComponentInChildren<ModularArmorVisual>();
         menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         var itemIcon = Resources.Load<Sprite>("EquipmentItems/BerserkerGreatsword");
         menu.loadout = new EquipmentLoadout(itemIcon != null ? itemIcon : icon,
-            Resources.Load<Sprite>("EquipmentSlotGlyphs/Bag"));
+            Resources.Load<Sprite>("EquipmentSlotGlyphs/Bag"), menu.armor != null);
         menu.loadout.Changed += menu.OnLoadoutChanged;
         menu.Build();
         menu.characterPanel.gameObject.SetActive(false);
@@ -328,6 +330,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         HideTooltip();
         if (sword != null)
             sword.SetEquipped(loadout.Weapon.Content == loadout.Sword);
+        if (armor != null)
+            foreach (var view in cells)
+                armor.SetEquipped(view.Cell.Type, loadout.IsBerserkerArmorEquipped(view.Cell));
         RefreshCells();
         if (characterPanel.gameObject.activeInHierarchy)
             RebuildPreview();
