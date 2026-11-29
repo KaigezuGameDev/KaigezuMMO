@@ -27,6 +27,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         public Image Border;
         public Image Icon;
         public Sprite SlotIcon;
+        public int InventoryIndex = -1;
     }
 
     private readonly List<CellView> cells = new();
@@ -44,6 +45,10 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private Text tooltipQuality;
     private RectTransform ghost;
     private EquipmentLoadout.Cell source;
+    private RectTransform characterPanel;
+    private RectTransform bagPanel;
+    private RectTransform bagHeader;
+    private Text bagTitle;
 
     public static CharacterEquipmentMenu Create(Canvas canvas, Transform player, SwordEquipment sword, Sprite icon, Font font)
     {
@@ -55,40 +60,65 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.sword = sword;
         menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         var itemIcon = Resources.Load<Sprite>("EquipmentItems/BerserkerGreatsword");
-        menu.loadout = new EquipmentLoadout(itemIcon != null ? itemIcon : icon);
+        menu.loadout = new EquipmentLoadout(itemIcon != null ? itemIcon : icon,
+            Resources.Load<Sprite>("EquipmentSlotGlyphs/Bag"));
         menu.loadout.Changed += menu.OnLoadoutChanged;
         menu.Build();
+        menu.characterPanel.gameObject.SetActive(false);
+        menu.bagPanel.gameObject.SetActive(false);
         menuObject.SetActive(false);
         return menu;
     }
 
-    public void Toggle()
+    public void Toggle(bool inventory)
     {
-        if (gameObject.activeSelf)
+        var panel = inventory ? bagPanel : characterPanel;
+        if (panel.gameObject.activeSelf)
         {
-            Close();
+            ClosePanel(panel);
             return;
         }
         transform.SetAsLastSibling();
+        panel.gameObject.SetActive(true);
         gameObject.SetActive(true);
+        FitPanels();
         RefreshCells();
-        RebuildPreview();
+        if (!inventory)
+            RebuildPreview();
     }
 
-    public void Close() => gameObject.SetActive(false);
+    public void Close()
+    {
+        characterPanel.gameObject.SetActive(false);
+        bagPanel.gameObject.SetActive(false);
+        gameObject.SetActive(false);
+    }
+
+    private void ClosePanel(RectTransform panel)
+    {
+        panel.gameObject.SetActive(false);
+        HideTooltip();
+        EndDrag();
+        if (panel == characterPanel)
+            ClearPreview();
+        if (!characterPanel.gameObject.activeSelf && !bagPanel.gameObject.activeSelf)
+            gameObject.SetActive(false);
+    }
 
     private void Build()
     {
-        var panel = (RectTransform)transform;
-        Place(panel, Vector2.zero, 574, 576);
-        panel.gameObject.AddComponent<Image>().color = Surface;
+        var layout = (RectTransform)transform;
+        Place(layout, Vector2.zero, 1000, 500);
+        var panel = Box(layout, "Персонаж", new Vector2(-218, 8), new Vector2(574, 576), Surface);
+        characterPanel = panel;
+        panel.localScale = Vector3.one * 0.84f;
         var header = Box(panel, "Шапка", new Vector2(0, 262), new Vector2(574, 52), SlotBackground);
         MakeText(header, "Персонаж", Vector2.zero, 470, 45, 25, TextAnchor.MiddleCenter, Color.white, true);
         var close = Box(header, "Закрыть", new Vector2(259, 0), new Vector2(33, 33), Surface);
         var closeButton = close.gameObject.AddComponent<Button>();
         closeButton.targetGraphic = close.GetComponent<Image>();
         closeButton.navigation = new Navigation { mode = Navigation.Mode.None };
-        closeButton.onClick.AddListener(Close);
+        closeButton.onClick.AddListener(() => ClosePanel(characterPanel));
         MakeText(close, "×", Vector2.zero, 33, 33, 25, TextAnchor.MiddleCenter, Color.white);
 
         var viewport = Box(panel, "Портрет", new Vector2(0, 19), new Vector2(261, 410), Frame);
@@ -105,30 +135,52 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             MakeCell(panel, new EquipmentLoadout.Cell(Right[i].type), Right[i].label, 212, y);
         }
         MakeCell(panel, loadout.Weapon, "Оружие", 0, -221);
-        MakeCell(panel, loadout.BagCell, "Ячейка сумки", 212, -221);
+        MakeCell(panel, loadout.EquippedBag, "Сумка", 212, -221);
 
-        tooltip = Box(panel, "Подсказка предмета", Vector2.zero, new Vector2(338, 68), new Color32(16, 23, 36, 250));
+        bagPanel = Box(layout, "Содержимое сумки", new Vector2(285, 8), new Vector2(268, 400), Surface);
+        bagPanel.localScale = Vector3.one * 0.84f;
+        bagHeader = Box(bagPanel, "Шапка", Vector2.zero, new Vector2(268, 47), SlotBackground);
+        bagTitle = MakeText(bagHeader, "", Vector2.zero, 252, 45, 20, TextAnchor.MiddleCenter, Color.white, true);
+        for (int i = 0; i < loadout.Inventory.Count; i++)
+            MakeCell(bagPanel, loadout.Inventory[i], "", (i % 4 - 1.5f) * 59f, 0, i);
+
+        tooltip = Box(layout, "Подсказка предмета", Vector2.zero, new Vector2(338, 86), new Color32(16, 23, 36, 250));
         tooltip.GetComponent<Image>().raycastTarget = false;
-        tooltipName = MakeText(tooltip, "", new Vector2(0, 13), 310, 24, 17, TextAnchor.MiddleLeft, Color.white, true);
-        tooltipQuality = MakeText(tooltip, "", new Vector2(0, -13), 310, 22, 15, TextAnchor.MiddleLeft, Muted);
+        tooltipName = MakeText(tooltip, "", new Vector2(0, 20), 310, 24, 17, TextAnchor.MiddleLeft, Color.white, true);
+        tooltipQuality = MakeText(tooltip, "", new Vector2(0, -9), 310, 39, 15, TextAnchor.MiddleLeft, Muted);
         tooltip.gameObject.SetActive(false);
     }
 
-    private void MakeCell(RectTransform panel, EquipmentLoadout.Cell cell, string label, float x, float y)
+    private void OnRectTransformDimensionsChange()
     {
-        var outer = Box(panel, label, new Vector2(x, y), new Vector2(49, 49), Frame);
+        if (canvasRect != null && gameObject.activeSelf)
+            FitPanels();
+    }
+
+    private void FitPanels()
+    {
+        var size = canvasRect.rect.size;
+        float scale = Mathf.Min(1f, (size.x - 24f) / 940f, (size.y - 38f) / 500f);
+        transform.localScale = Vector3.one * Mathf.Max(0.1f, scale);
+    }
+
+    private void MakeCell(RectTransform panel, EquipmentLoadout.Cell cell, string label, float x, float y, int index = -1)
+    {
+        var outer = Box(panel, index >= 0 ? $"Ячейка {index + 1}" : label, new Vector2(x, y), new Vector2(49, 49), Frame);
         var inner = Box(outer, "Фон", Vector2.zero, new Vector2(45, 45), SlotBackground);
         inner.GetComponent<Image>().raycastTarget = false;
         var icon = Box(inner, "Иконка", Vector2.zero, new Vector2(39, 39), Color.white).GetComponent<Image>();
         icon.preserveAspect = true;
         icon.raycastTarget = false;
-        MakeText(panel, label, new Vector2(x, y - 33), 140, 18, 13, TextAnchor.MiddleCenter, Muted);
+        if (index < 0)
+            MakeText(panel, label, new Vector2(x, y - 33), 140, 18, 13, TextAnchor.MiddleCenter, Muted);
         cells.Add(new CellView
         {
             Cell = cell,
             Border = outer.GetComponent<Image>(),
             Icon = icon,
-            SlotIcon = Resources.Load<Sprite>("EquipmentSlotGlyphs/" + cell.Type)
+            SlotIcon = index < 0 ? Resources.Load<Sprite>("EquipmentSlotGlyphs/" + cell.Type) : null,
+            InventoryIndex = index
         });
 
         var trigger = outer.gameObject.AddComponent<EventTrigger>();
@@ -136,12 +188,39 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         AddEvent(trigger, EventTriggerType.PointerExit, _ => HideTooltip());
         AddEvent(trigger, EventTriggerType.BeginDrag, e => BeginDrag(cell, e));
         AddEvent(trigger, EventTriggerType.Drag, MoveDrag);
+        AddEvent(trigger, EventTriggerType.PointerClick, e =>
+        {
+            if (e.button == PointerEventData.InputButton.Right)
+                QuickTransfer(cell);
+        });
         AddEvent(trigger, EventTriggerType.Drop, e =>
         {
             if (e.button == PointerEventData.InputButton.Left)
                 loadout.TryTransfer(source, cell);
         });
         AddEvent(trigger, EventTriggerType.EndDrag, _ => EndDrag());
+    }
+
+    private void QuickTransfer(EquipmentLoadout.Cell cell)
+    {
+        if (cell.Content == null || cell == loadout.EquippedBag)
+            return;
+        if (cell.Type != Slot.Inventory)
+        {
+            loadout.TryTransfer(cell, loadout.FirstFreeCell());
+            return;
+        }
+
+        EquipmentLoadout.Cell fallback = null;
+        foreach (var view in cells)
+        {
+            if (view.Cell.Type != cell.Content.Fits)
+                continue;
+            fallback ??= view.Cell;
+            if (view.Cell.Content == null && loadout.TryTransfer(cell, view.Cell))
+                return;
+        }
+        loadout.TryTransfer(cell, fallback);
     }
 
     private static void AddEvent(EventTrigger trigger, EventTriggerType type, System.Action<PointerEventData> handler)
@@ -158,7 +237,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             return;
         tooltipName.text = item.Name;
         tooltipName.color = item.QualityColor;
-        tooltipQuality.text = item.Quality;
+        tooltipQuality.text = item.Capacity > 0 ? $"{item.Quality}\nЯчеек: {item.Capacity}" : item.Quality;
         tooltip.gameObject.SetActive(true);
         MoveTooltip(pointer);
     }
@@ -168,7 +247,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         if (!tooltip.gameObject.activeSelf || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
             canvasRect, pointer.position, pointer.enterEventCamera, out Vector2 point))
             return;
-        Vector2 half = tooltip.rect.size * 0.5f;
+        Vector2 half = tooltip.rect.size * (transform.localScale.x * 0.5f);
         var bounds = canvasRect.rect;
         point += new Vector2(12, 14) + half;
         point.x = Mathf.Clamp(point.x, bounds.xMin + half.x, bounds.xMax - half.x);
@@ -209,8 +288,22 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     private void RefreshCells()
     {
+        int capacity = loadout.Capacity;
+        int rows = (capacity + 3) / 4;
+        float height = 61 + rows * 59;
+        bagPanel.sizeDelta = new Vector2(268, height);
+        bagHeader.anchoredPosition = new Vector2(0, height / 2 - 23.5f);
+        bagTitle.text = loadout.EquippedBag.Content.Name;
         foreach (var view in cells)
         {
+            if (view.InventoryIndex >= 0)
+            {
+                var rect = view.Border.rectTransform;
+                bool visible = view.InventoryIndex < capacity;
+                rect.gameObject.SetActive(visible);
+                if (visible)
+                    rect.anchoredPosition = new Vector2(rect.anchoredPosition.x, height / 2 - 77 - 59 * (view.InventoryIndex / 4));
+            }
             var item = view.Cell.Content;
             view.Icon.sprite = item?.Icon ?? view.SlotIcon;
             view.Icon.enabled = view.Icon.sprite != null;
@@ -221,10 +314,11 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     private void OnLoadoutChanged()
     {
+        HideTooltip();
         if (sword != null)
             sword.SetEquipped(loadout.Weapon.Content == loadout.Sword);
         RefreshCells();
-        if (isActiveAndEnabled)
+        if (characterPanel.gameObject.activeInHierarchy)
             RebuildPreview();
     }
 

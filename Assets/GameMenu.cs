@@ -31,7 +31,9 @@ public sealed class GameMenu : MonoBehaviour
     {
         GameBindings.RefreshInput();
         if (!IsOpen && GameBindings.Pressed(GameBindings.Action.Character))
-            ToggleCharacterEquipment();
+            ToggleCharacterEquipment(false);
+        if (!IsOpen && GameBindings.Pressed(GameBindings.Action.Inventory))
+            ToggleCharacterEquipment(true);
 
         if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
             return;
@@ -50,7 +52,7 @@ public sealed class GameMenu : MonoBehaviour
             Open();
     }
 
-    private void ToggleCharacterEquipment()
+    private void ToggleCharacterEquipment(bool inventory)
     {
         if (characterEquipment == null)
         {
@@ -63,7 +65,7 @@ public sealed class GameMenu : MonoBehaviour
             characterEquipment = CharacterEquipmentMenu.Create(canvas, transform, GetComponent<SwordEquipment>(),
                 skills != null ? skills.BasicAttackIcon : null, label != null ? label.font : null);
         }
-        characterEquipment.Toggle();
+        characterEquipment.Toggle(inventory);
     }
 
     private void OpenBindings()

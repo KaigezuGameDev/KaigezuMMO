@@ -7,7 +7,7 @@ public static class GameBindings
     public enum Action
     {
         Forward, Backward, Left, Right, Jump, Sprint, Sword, Target, ZoomIn, ZoomOut,
-        Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Character
+        Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Character, Inventory
     }
 
     [Flags]
@@ -40,7 +40,7 @@ public static class GameBindings
         new(Key.W), new(Key.S), new(Key.A), new(Key.D), new(Key.Space), new(Key.LeftShift),
         new(Key.Z), new(Key.Tab), new(Key.None, wheel: 1), new(Key.None, wheel: -1),
         new(Key.Digit1), new(Key.Digit2), new(Key.Digit3), new(Key.Digit4),
-        new(Key.Digit5), new(Key.Digit6), new(Key.Digit7), new(Key.Digit8), new(Key.P)
+        new(Key.Digit5), new(Key.Digit6), new(Key.Digit7), new(Key.Digit8), new(Key.P), new(Key.B)
     };
 
     private static Binding[] bindings;
@@ -74,16 +74,20 @@ public static class GameBindings
                     var saved = JsonUtility.FromJson<SavedBindings>(PlayerPrefs.GetString(PreferenceKey));
                     if (saved?.values?.Length == Defaults.Length && Array.TrueForAll(saved.values, IsValid))
                         bindings = saved.values;
-                    else if (saved?.values?.Length == (int)Action.Character && Array.TrueForAll(saved.values, IsValid))
+                    else if ((saved?.values?.Length == (int)Action.Character ||
+                        saved?.values?.Length == (int)Action.Inventory) && Array.TrueForAll(saved.values, IsValid))
                     {
                         Array.Copy(saved.values, bindings, saved.values.Length);
-                        // Preserve an earlier custom P binding. The menu remains available with Shift + P.
-                        foreach (var modifier in new[] { Modifier.None, Modifier.Shift, Modifier.Ctrl, Modifier.Alt })
+                        for (int i = saved.values.Length; i < Defaults.Length; i++)
                         {
-                            if (Array.Exists(saved.values, other => other.key == Key.P && other.modifier == modifier))
-                                continue;
-                            bindings[(int)Action.Character] = new Binding(Key.P, modifier);
-                            break;
+                            Key key = Defaults[i].key;
+                            foreach (var modifier in new[] { Modifier.None, Modifier.Shift, Modifier.Ctrl, Modifier.Alt })
+                            {
+                                if (Array.Exists(saved.values, other => other.key == key && other.modifier == modifier))
+                                    continue;
+                                bindings[i] = new Binding(key, modifier);
+                                break;
+                            }
                         }
                     }
                 }

@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 public sealed class EquipmentLoadout
 {
-    public enum Slot { Helmet, Shoulders, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag }
+    public enum Slot { Helmet, Shoulders, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag, Inventory }
+    public const int MaxCapacity = 24;
 
     public sealed class Item
     {
@@ -12,14 +14,16 @@ public sealed class EquipmentLoadout
         public Color QualityColor { get; }
         public Sprite Icon { get; }
         public Slot Fits { get; }
+        public int Capacity { get; }
 
-        public Item(string name, string quality, Color qualityColor, Sprite icon, Slot fits)
+        public Item(string name, string quality, Color qualityColor, Sprite icon, Slot fits, int capacity = 0)
         {
             Name = name;
             Quality = quality;
             QualityColor = qualityColor;
             Icon = icon;
             Fits = fits;
+            Capacity = capacity;
         }
     }
 
@@ -29,29 +33,82 @@ public sealed class EquipmentLoadout
         public Item Content { get; internal set; }
 
         public Cell(Slot type) => Type = type;
-        public bool Accepts(Item item) => item == null || Type == Slot.Bag || Type == item.Fits;
+        public bool Accepts(Item item) => item == null || Type == Slot.Inventory || Type == item.Fits;
     }
 
     public Cell Weapon { get; } = new(Slot.Weapon);
-    public Cell BagCell { get; } = new(Slot.Bag);
+    public Cell EquippedBag { get; } = new(Slot.Bag);
+    private readonly Cell[] inventory = new Cell[MaxCapacity];
+    public IReadOnlyList<Cell> Inventory => inventory;
+    public int Capacity => EquippedBag.Content.Capacity;
     public Item Sword { get; }
     public event Action Changed;
 
-    public EquipmentLoadout(Sprite swordIcon)
+    public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon)
     {
         Sword = new Item("Двуручный меч яростного берсерка", "Добротный",
             new Color32(119, 220, 129, 255), swordIcon, Slot.Weapon);
         Weapon.Content = Sword;
+        for (int i = 0; i < inventory.Length; i++)
+            inventory[i] = new Cell(Slot.Inventory);
+        EquippedBag.Content = new Item("Стандартная сумка", "Добротный",
+            new Color32(119, 220, 129, 255), bagIcon, Slot.Bag, 16);
+        inventory[0].Content = new Item("Вместительная сумка", "Необычное",
+            new Color32(105, 170, 255, 255), bagIcon, Slot.Bag, MaxCapacity);
+    }
+
+    public Cell FirstFreeCell()
+    {
+        for (int i = 0; i < Capacity; i++)
+            if (inventory[i].Content == null)
+                return inventory[i];
+        return null;
     }
 
     public bool TryTransfer(Cell source, Cell destination)
     {
         if (source == null || destination == null || source == destination || source.Content == null ||
+            !IsAvailable(source) || !IsAvailable(destination) ||
             !destination.Accepts(source.Content) || !source.Accepts(destination.Content))
             return false;
 
+        if (source == EquippedBag || destination == EquippedBag)
+        {
+            Cell spare = source == EquippedBag ? destination : source;
+            if (spare.Type != Slot.Inventory || spare.Content?.Fits != Slot.Bag ||
+                !CanFit(spare.Content.Capacity))
+                return false;
+        }
+
         (source.Content, destination.Content) = (destination.Content, source.Content);
+        if (source == EquippedBag || destination == EquippedBag)
+        {
+            for (int i = Capacity; i < inventory.Length; i++)
+            {
+                if (inventory[i].Content == null)
+                    continue;
+                FirstFreeCell().Content = inventory[i].Content;
+                inventory[i].Content = null;
+            }
+        }
         Changed?.Invoke();
         return true;
+    }
+
+    private bool IsAvailable(Cell cell)
+    {
+        if (cell.Type != Slot.Inventory)
+            return true;
+        int index = Array.IndexOf(inventory, cell);
+        return index >= 0 && index < Capacity;
+    }
+
+    private bool CanFit(int capacity)
+    {
+        int occupied = 0;
+        foreach (var cell in inventory)
+            if (cell.Content != null)
+                occupied++;
+        return occupied <= capacity;
     }
 }
