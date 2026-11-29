@@ -7,7 +7,7 @@ public static class GameBindings
     public enum Action
     {
         Forward, Backward, Left, Right, Jump, Sprint, Sword, Target, ZoomIn, ZoomOut,
-        Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Character, Inventory
+        Slot1, Slot2, Slot3, Slot4, Slot5, Slot6, Slot7, Slot8, Character, Inventory, Interact
     }
 
     [Flags]
@@ -40,7 +40,7 @@ public static class GameBindings
         new(Key.W), new(Key.S), new(Key.A), new(Key.D), new(Key.Space), new(Key.LeftShift),
         new(Key.Z), new(Key.Tab), new(Key.None, wheel: 1), new(Key.None, wheel: -1),
         new(Key.Digit1), new(Key.Digit2), new(Key.Digit3), new(Key.Digit4),
-        new(Key.Digit5), new(Key.Digit6), new(Key.Digit7), new(Key.Digit8), new(Key.P), new(Key.B)
+        new(Key.Digit5), new(Key.Digit6), new(Key.Digit7), new(Key.Digit8), new(Key.P), new(Key.B), new(Key.F)
     };
 
     private static Binding[] bindings;
@@ -74,8 +74,8 @@ public static class GameBindings
                     var saved = JsonUtility.FromJson<SavedBindings>(PlayerPrefs.GetString(PreferenceKey));
                     if (saved?.values?.Length == Defaults.Length && Array.TrueForAll(saved.values, IsValid))
                         bindings = saved.values;
-                    else if ((saved?.values?.Length == (int)Action.Character ||
-                        saved?.values?.Length == (int)Action.Inventory) && Array.TrueForAll(saved.values, IsValid))
+                    else if (saved?.values is { Length: >= (int)Action.Character } oldBindings &&
+                        oldBindings.Length < Defaults.Length && Array.TrueForAll(oldBindings, IsValid))
                     {
                         Array.Copy(saved.values, bindings, saved.values.Length);
                         for (int i = saved.values.Length; i < Defaults.Length; i++)

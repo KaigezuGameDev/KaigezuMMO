@@ -3436,6 +3436,7 @@ MonoBehaviour:
   background: {fileID: 1293367520}
   menuContent: {fileID: 1349813795}
   bindingsButton: {fileID: 1432168819}
+  anvil: {fileID: 806805291}
 --- !u!1 &1211925484
 GameObject:
   m_ObjectHideFlags: 0

@@ -11,12 +11,14 @@ public sealed class GameMenu : MonoBehaviour
     [SerializeField] private UnityEngine.UI.RawImage background;
     [SerializeField] private GameObject menuContent;
     [SerializeField] private Button bindingsButton;
+    [SerializeField] private GameObject anvil;
 
     private Coroutine capture;
     private RenderTexture blurredFrame;
     private float previousTimeScale;
     private BindingsMenu bindings;
     private CharacterEquipmentMenu characterEquipment;
+    private TemperingMenu tempering;
 
     public static bool IsOpen { get; private set; }
     public bool IsCharacterEquipmentOpen => characterEquipment != null && characterEquipment.gameObject.activeSelf;
@@ -25,11 +27,31 @@ public sealed class GameMenu : MonoBehaviour
     {
         if (bindingsButton != null)
             bindingsButton.onClick.AddListener(OpenBindings);
+        var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
+        if (anvil != null && canvas != null)
+        {
+            var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
+            tempering = TemperingMenu.Create(canvas, anvil, transform, label != null ? label.font : null, Resume);
+        }
     }
 
     private void Update()
     {
         GameBindings.RefreshInput();
+        if (tempering != null && tempering.IsVisible)
+        {
+            if (Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+                Resume();
+            return;
+        }
+
+        if (!IsOpen && tempering != null && tempering.IsWithinReach && GameBindings.Pressed(GameBindings.Action.Interact))
+        {
+            PauseGameplay();
+            tempering.Show();
+            return;
+        }
+
         if (!IsOpen && GameBindings.Pressed(GameBindings.Action.Character))
             ToggleCharacterEquipment(false);
         if (!IsOpen && GameBindings.Pressed(GameBindings.Action.Inventory))
@@ -89,6 +111,12 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Open()
     {
+        PauseGameplay();
+        capture = StartCoroutine(CaptureBackground());
+    }
+
+    private void PauseGameplay()
+    {
         if (characterEquipment != null)
             characterEquipment.Close();
         IsOpen = true;
@@ -96,7 +124,6 @@ public sealed class GameMenu : MonoBehaviour
         Time.timeScale = 0f;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
-        capture = StartCoroutine(CaptureBackground());
     }
 
     private IEnumerator CaptureBackground()
@@ -146,6 +173,8 @@ public sealed class GameMenu : MonoBehaviour
 
         IsOpen = false;
         Time.timeScale = previousTimeScale;
+        if (tempering != null)
+            tempering.Hide();
         if (capture != null)
         {
             StopCoroutine(capture);
@@ -170,5 +199,11 @@ public sealed class GameMenu : MonoBehaviour
         if (characterEquipment != null)
             characterEquipment.Close();
         Resume();
+    }
+
+    private void OnDestroy()
+    {
+        if (tempering != null)
+            Destroy(tempering.gameObject);
     }
 }
