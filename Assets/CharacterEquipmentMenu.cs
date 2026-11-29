@@ -6,6 +6,8 @@ using Slot = EquipmentLoadout.Slot;
 
 public sealed class CharacterEquipmentMenu : MonoBehaviour
 {
+    private const float EdgeInset = 30f;
+    private const float PanelScale = 0.84f;
     private static readonly Color32 Frame = new(66, 83, 108, 255);
     private static readonly Color32 Surface = new(24, 31, 45, 255);
     private static readonly Color32 SlotBackground = new(32, 45, 65, 255);
@@ -81,7 +83,6 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         transform.SetAsLastSibling();
         panel.gameObject.SetActive(true);
         gameObject.SetActive(true);
-        FitPanels();
         RefreshCells();
         if (!inventory)
             RebuildPreview();
@@ -108,10 +109,11 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private void Build()
     {
         var layout = (RectTransform)transform;
-        Place(layout, Vector2.zero, 1000, 500);
-        var panel = Box(layout, "Персонаж", new Vector2(-218, 8), new Vector2(574, 576), Surface);
+        layout.anchorMin = Vector2.zero;
+        layout.anchorMax = Vector2.one;
+        layout.offsetMin = layout.offsetMax = Vector2.zero;
+        var panel = Box(layout, "Персонаж", Vector2.zero, new Vector2(574, 576), Surface);
         characterPanel = panel;
-        panel.localScale = Vector3.one * 0.84f;
         var header = Box(panel, "Шапка", new Vector2(0, 262), new Vector2(574, 52), SlotBackground);
         MakeText(header, "Персонаж", Vector2.zero, 470, 45, 25, TextAnchor.MiddleCenter, Color.white, true);
         var close = Box(header, "Закрыть", new Vector2(259, 0), new Vector2(33, 33), Surface);
@@ -137,8 +139,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         MakeCell(panel, loadout.Weapon, "Оружие", 0, -221);
         MakeCell(panel, loadout.EquippedBag, "Сумка", 212, -221);
 
-        bagPanel = Box(layout, "Содержимое сумки", new Vector2(285, 8), new Vector2(268, 400), Surface);
-        bagPanel.localScale = Vector3.one * 0.84f;
+        bagPanel = Box(layout, "Содержимое сумки", Vector2.zero, new Vector2(268, 400), Surface);
         bagHeader = Box(bagPanel, "Шапка", Vector2.zero, new Vector2(268, 47), SlotBackground);
         bagTitle = MakeText(bagHeader, "", Vector2.zero, 252, 45, 20, TextAnchor.MiddleCenter, Color.white, true);
         for (int i = 0; i < loadout.Inventory.Count; i++)
@@ -153,15 +154,24 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     private void OnRectTransformDimensionsChange()
     {
-        if (canvasRect != null && gameObject.activeSelf)
+        if (characterPanel != null && bagPanel != null && gameObject.activeSelf)
             FitPanels();
     }
 
     private void FitPanels()
     {
-        var size = canvasRect.rect.size;
-        float scale = Mathf.Min(1f, (size.x - 24f) / 940f, (size.y - 38f) / 500f);
-        transform.localScale = Vector3.one * Mathf.Max(0.1f, scale);
+        Vector2 size = canvasRect.rect.size;
+        float inset = Mathf.Min(EdgeInset, size.x * 0.05f);
+        float width = characterPanel.rect.width + bagPanel.rect.width;
+        float height = Mathf.Max(characterPanel.rect.height, bagPanel.rect.height);
+        float scale = Mathf.Max(0.01f, Mathf.Min(PanelScale, (size.x - 2f * inset - 20f) / width,
+            (size.y - 38f) / height));
+
+        characterPanel.localScale = bagPanel.localScale = Vector3.one * scale;
+        characterPanel.anchorMin = characterPanel.anchorMax = new Vector2(0f, 0.5f);
+        bagPanel.anchorMin = bagPanel.anchorMax = new Vector2(1f, 0.5f);
+        characterPanel.anchoredPosition = new Vector2(inset + characterPanel.rect.width * scale / 2f, 8f);
+        bagPanel.anchoredPosition = new Vector2(-inset - bagPanel.rect.width * scale / 2f, 8f);
     }
 
     private void MakeCell(RectTransform panel, EquipmentLoadout.Cell cell, string label, float x, float y, int index = -1)
@@ -247,7 +257,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         if (!tooltip.gameObject.activeSelf || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
             canvasRect, pointer.position, pointer.enterEventCamera, out Vector2 point))
             return;
-        Vector2 half = tooltip.rect.size * (transform.localScale.x * 0.5f);
+        Vector2 half = tooltip.rect.size * 0.5f;
         var bounds = canvasRect.rect;
         point += new Vector2(12, 14) + half;
         point.x = Mathf.Clamp(point.x, bounds.xMin + half.x, bounds.xMax - half.x);
@@ -292,6 +302,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         int rows = (capacity + 3) / 4;
         float height = 61 + rows * 59;
         bagPanel.sizeDelta = new Vector2(268, height);
+        FitPanels();
         bagHeader.anchoredPosition = new Vector2(0, height / 2 - 23.5f);
         bagTitle.text = loadout.EquippedBag.Content.Name;
         foreach (var view in cells)
