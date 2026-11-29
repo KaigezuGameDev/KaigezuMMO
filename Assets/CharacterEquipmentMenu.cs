@@ -54,7 +54,8 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.player = player;
         menu.sword = sword;
         menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        menu.loadout = new EquipmentLoadout(icon);
+        var itemIcon = Resources.Load<Sprite>("EquipmentItems/BerserkerGreatsword");
+        menu.loadout = new EquipmentLoadout(itemIcon != null ? itemIcon : icon);
         menu.loadout.Changed += menu.OnLoadoutChanged;
         menu.Build();
         menuObject.SetActive(false);
@@ -127,7 +128,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             Cell = cell,
             Border = outer.GetComponent<Image>(),
             Icon = icon,
-            SlotIcon = Resources.Load<Sprite>("EquipmentSlotIcons/" + cell.Type)
+            SlotIcon = Resources.Load<Sprite>("EquipmentSlotGlyphs/" + cell.Type)
         });
 
         var trigger = outer.gameObject.AddComponent<EventTrigger>();
@@ -213,7 +214,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             var item = view.Cell.Content;
             view.Icon.sprite = item?.Icon ?? view.SlotIcon;
             view.Icon.enabled = view.Icon.sprite != null;
-            view.Icon.color = item != null ? Color.white : new Color(0.75f, 0.82f, 0.94f, 0.32f);
+            view.Icon.color = item != null ? Color.white : new Color(0.58f, 0.65f, 0.76f, 0.55f);
             view.Border.color = item?.QualityColor ?? Frame;
         }
     }
