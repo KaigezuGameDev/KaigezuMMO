@@ -21,6 +21,8 @@ public sealed class ModularArmorVisual : MonoBehaviour
                 break;
             case Slot.Chest:
                 chest.SetActive(equipped);
+                break;
+            case Slot.Gloves:
                 gloves.SetActive(equipped);
                 break;
             case Slot.Belt:

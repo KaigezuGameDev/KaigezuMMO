@@ -14,7 +14,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private static readonly Color32 Muted = new(171, 186, 209, 255);
     private static readonly (Slot type, string label)[] Left =
     {
-        (Slot.Helmet, "Шлем"), (Slot.Shoulders, "Наплечники"), (Slot.Chest, "Броня"),
+        (Slot.Helmet, "Шлем"), (Slot.Chest, "Нагрудник"), (Slot.Gloves, "Перчатки"),
         (Slot.Belt, "Пояс"), (Slot.Legs, "Штаны"), (Slot.Boots, "Ботинки")
     };
     private static readonly (Slot type, string label)[] Right =

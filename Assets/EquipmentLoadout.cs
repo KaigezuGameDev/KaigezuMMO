@@ -4,7 +4,7 @@ using UnityEngine;
 
 public sealed class EquipmentLoadout
 {
-    public enum Slot { Helmet, Shoulders, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag, Inventory }
+    public enum Slot { Helmet, Gloves, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag, Inventory }
     public const int MaxCapacity = 24;
 
     public sealed class Item
@@ -61,6 +61,7 @@ public sealed class EquipmentLoadout
         {
             AddArmor(Slot.Helmet, "Шлем");
             AddArmor(Slot.Chest, "Нагрудник");
+            AddArmor(Slot.Gloves, "Перчатки");
             AddArmor(Slot.Legs, "Штаны");
             AddArmor(Slot.Belt, "Пояс");
             AddArmor(Slot.Boots, "Ботинки");
