@@ -1,0 +1,144 @@
+using System.Collections;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+[DefaultExecutionOrder(-100)]
+public sealed class GameMenu : MonoBehaviour
+{
+    [SerializeField] private TargetSelection targetSelection;
+    [SerializeField] private GameObject menu;
+    [SerializeField] private UnityEngine.UI.RawImage background;
+    [SerializeField] private GameObject menuContent;
+    [SerializeField] private Button bindingsButton;
+
+    private Coroutine capture;
+    private RenderTexture blurredFrame;
+    private float previousTimeScale;
+    private BindingsMenu bindings;
+
+    public static bool IsOpen { get; private set; }
+
+    private void Awake()
+    {
+        if (bindingsButton != null)
+            bindingsButton.onClick.AddListener(OpenBindings);
+    }
+
+    private void Update()
+    {
+        GameBindings.RefreshInput();
+        if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
+            return;
+
+        if (IsOpen)
+        {
+            if (bindings != null && bindings.gameObject.activeSelf)
+            {
+                if (!bindings.CancelCapture())
+                    CloseBindings();
+            }
+            else
+                Resume();
+        }
+        else if (menu != null && (targetSelection == null || !targetSelection.ClearSelection()))
+            Open();
+    }
+
+    private void OpenBindings()
+    {
+        if (bindings == null)
+        {
+            var panel = new GameObject("Панель биндов", typeof(RectTransform), typeof(BindingsMenu));
+            panel.transform.SetParent(menu.transform, false);
+            bindings = panel.GetComponent<BindingsMenu>();
+            bindings.Build(bindingsButton.GetComponentInChildren<Text>().font, CloseBindings);
+        }
+        menuContent.SetActive(false);
+        bindings.Show();
+    }
+
+    private void CloseBindings()
+    {
+        bindings.gameObject.SetActive(false);
+        menuContent.SetActive(true);
+    }
+
+    private void Open()
+    {
+        IsOpen = true;
+        previousTimeScale = Time.timeScale;
+        Time.timeScale = 0f;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+        capture = StartCoroutine(CaptureBackground());
+    }
+
+    private IEnumerator CaptureBackground()
+    {
+        yield return new WaitForEndOfFrame();
+
+        if (background != null && Screen.width > 0 && Screen.height > 0)
+        {
+            RenderTexture frame = RenderTexture.GetTemporary(Screen.width, Screen.height);
+            try
+            {
+                ScreenCapture.CaptureScreenshotIntoRenderTexture(frame);
+                for (int i = 0; i < 4; i++)
+                {
+                    frame.filterMode = FilterMode.Bilinear;
+                    var smaller = RenderTexture.GetTemporary(Mathf.Max(1, frame.width / 2),
+                        Mathf.Max(1, frame.height / 2));
+                    Graphics.Blit(frame, smaller);
+                    RenderTexture.ReleaseTemporary(frame);
+                    frame = smaller;
+                }
+
+                blurredFrame = frame;
+                blurredFrame.filterMode = FilterMode.Bilinear;
+                background.texture = blurredFrame;
+                background.uvRect = SystemInfo.graphicsUVStartsAtTop
+                    ? new Rect(0f, 1f, 1f, -1f)
+                    : new Rect(0f, 0f, 1f, 1f);
+                background.enabled = true;
+                frame = null;
+            }
+            finally
+            {
+                if (frame != null)
+                    RenderTexture.ReleaseTemporary(frame);
+            }
+        }
+
+        capture = null;
+        menu.SetActive(true);
+    }
+
+    public void Resume()
+    {
+        if (!IsOpen)
+            return;
+
+        IsOpen = false;
+        Time.timeScale = previousTimeScale;
+        if (capture != null)
+        {
+            StopCoroutine(capture);
+            capture = null;
+        }
+        if (menu != null)
+            menu.SetActive(false);
+        if (background != null)
+        {
+            background.enabled = false;
+            background.texture = null;
+        }
+        if (blurredFrame != null)
+        {
+            RenderTexture.ReleaseTemporary(blurredFrame);
+            blurredFrame = null;
+        }
+    }
+
+    private void OnDisable() => Resume();
+}
