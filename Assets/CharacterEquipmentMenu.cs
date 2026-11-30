@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -71,9 +72,42 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.characterPanel.gameObject.SetActive(false);
         menu.bagPanel.gameObject.SetActive(false);
         menuObject.SetActive(false);
-        if (CharacterSession.EnteredThroughSelection)
+        var character = CharacterSession.Active;
+        if (character?.equipment != null && character.inventory != null)
+            menu.Restore(character);
+        else if (character?.id == CharacterSave.TesterId)
             menu.EquipStartingArmor();
+        menu.armor?.SetAppearance(character?.appearance);
+        menu.OnLoadoutChanged();
         return menu;
+    }
+
+    private IEnumerable<EquipmentLoadout.Cell> EquipmentCells() =>
+        cells.Where(view => view.Cell.Type != Slot.Inventory).Select(view => view.Cell);
+
+    public void Capture(CharacterSave character)
+    {
+        character.inventory = loadout.Inventory.Select(cell => cell.Content?.Id ?? "").ToArray();
+        character.equipment = EquipmentCells().Select(cell => new CharacterSave.EquippedItem
+        {
+            slot = cell.Type,
+            itemId = cell.Content?.Id ?? ""
+        }).ToArray();
+    }
+
+    private void Restore(CharacterSave character)
+    {
+        var entries = character.equipment.Where(entry => entry != null).ToLookup(entry => entry.slot);
+        foreach (var group in EquipmentCells().GroupBy(cell => cell.Type))
+        {
+            using var saved = entries[group.Key].GetEnumerator();
+            foreach (var cell in group)
+            {
+                var item = saved.MoveNext() ? loadout.FindItem(saved.Current.itemId) : null;
+                cell.Content = cell.Accepts(item) ? item : null;
+            }
+        }
+        loadout.RestoreInventory(character.inventory);
     }
 
     private void EquipStartingArmor()

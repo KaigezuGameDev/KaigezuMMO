@@ -59,6 +59,20 @@ public sealed class CubeMovement : MonoBehaviour
     private CursorLockMode previousCursorLock;
 
     public bool IsTargetDashing => Time.timeAsDouble < targetDashEndsAt;
+    public float Stamina => stamina;
+
+    public void RestoreCharacter(CharacterSave character)
+    {
+        if (character.stamina >= 0f)
+            stamina = Mathf.Clamp(character.stamina, 0f, MaxSprintSeconds);
+        if (!character.hasPosition || character.scene != gameObject.scene.name)
+            return;
+
+        transform.SetPositionAndRotation(character.position, character.rotation);
+        body.position = character.position;
+        body.rotation = character.rotation;
+        facingYaw = cameraYaw = transform.eulerAngles.y;
+    }
 
     public bool TryTargetDash(CombatTarget target)
     {

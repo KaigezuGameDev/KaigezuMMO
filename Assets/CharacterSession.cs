@@ -3,23 +3,28 @@ using UnityEngine.SceneManagement;
 
 public static class CharacterSession
 {
-    public const string Name = "KaigezuDev";
     public const string SelectionScene = "CharacterSelection";
     public const string GameplayScene = "SampleScene";
-    public static bool EnteredThroughSelection { get; private set; }
+    public static CharacterSave Active { get; private set; }
+    public static string LastSelectedId { get; private set; }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void Reset() => EnteredThroughSelection = false;
-
-    public static void Play()
+    private static void Reset()
     {
-        EnteredThroughSelection = true;
+        Active = null;
+        LastSelectedId = null;
+    }
+
+    public static void Play(CharacterSave character)
+    {
+        Active = character;
+        LastSelectedId = character.id;
         SceneManager.LoadScene(GameplayScene);
     }
 
     public static void ReturnToSelection()
     {
-        EnteredThroughSelection = false;
+        Active = null;
         SceneManager.LoadScene(SelectionScene);
     }
 

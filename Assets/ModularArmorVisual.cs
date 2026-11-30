@@ -10,6 +10,13 @@ public sealed class ModularArmorVisual : MonoBehaviour
     [SerializeField] private GameObject belt;
     [SerializeField] private GameObject legs;
     [SerializeField] private GameObject boots;
+    private bool showHair = true;
+
+    public void SetAppearance(string appearance)
+    {
+        showHair = appearance != "shaved";
+        hair.SetActive(showHair && !helmet.activeSelf);
+    }
 
     public void SetEquipped(Slot slot, bool equipped)
     {
@@ -17,7 +24,7 @@ public sealed class ModularArmorVisual : MonoBehaviour
         {
             case Slot.Helmet:
                 helmet.SetActive(equipped);
-                hair.SetActive(!equipped);
+                hair.SetActive(showHair && !equipped);
                 break;
             case Slot.Chest:
                 chest.SetActive(equipped);

@@ -10,14 +10,16 @@ public sealed class EquipmentLoadout
     public sealed class Item
     {
         public string Name { get; }
+        public string Id { get; }
         public string Quality { get; }
         public Color QualityColor { get; }
         public Sprite Icon { get; }
         public Slot Fits { get; }
         public int Capacity { get; }
 
-        public Item(string name, string quality, Color qualityColor, Sprite icon, Slot fits, int capacity = 0)
+        public Item(string id, string name, string quality, Color qualityColor, Sprite icon, Slot fits, int capacity = 0)
         {
+            Id = id;
             Name = name;
             Quality = quality;
             QualityColor = qualityColor;
@@ -40,6 +42,8 @@ public sealed class EquipmentLoadout
     public Cell EquippedBag { get; } = new(Slot.Bag);
     private readonly Cell[] inventory = new Cell[MaxCapacity];
     private readonly Dictionary<Slot, Item> berserkerArmor = new();
+    private readonly Dictionary<string, Item> catalog = new();
+    private readonly Item standardBag;
     public IReadOnlyList<Cell> Inventory => inventory;
     public int Capacity => EquippedBag.Content.Capacity;
     public Item Sword { get; }
@@ -47,15 +51,16 @@ public sealed class EquipmentLoadout
 
     public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon, bool includeBerserkerArmor = false)
     {
-        Sword = new Item("Двуручный меч яростного берсерка", "Добротный",
-            new Color32(119, 220, 129, 255), swordIcon, Slot.Weapon);
+        Sword = Register(new Item("berserker-greatsword", "Двуручный меч яростного берсерка", "Добротный",
+            new Color32(119, 220, 129, 255), swordIcon, Slot.Weapon));
         Weapon.Content = Sword;
         for (int i = 0; i < inventory.Length; i++)
             inventory[i] = new Cell(Slot.Inventory);
-        EquippedBag.Content = new Item("Стандартная сумка", "Добротный",
-            new Color32(119, 220, 129, 255), bagIcon, Slot.Bag, 16);
-        inventory[0].Content = new Item("Вместительная сумка", "Необычное",
-            new Color32(105, 170, 255, 255), bagIcon, Slot.Bag, MaxCapacity);
+        standardBag = Register(new Item("standard-bag", "Стандартная сумка", "Добротный",
+            new Color32(119, 220, 129, 255), bagIcon, Slot.Bag, 16));
+        EquippedBag.Content = standardBag;
+        inventory[0].Content = Register(new Item("large-bag", "Вместительная сумка", "Необычное",
+            new Color32(105, 170, 255, 255), bagIcon, Slot.Bag, MaxCapacity));
 
         if (includeBerserkerArmor)
         {
@@ -74,10 +79,25 @@ public sealed class EquipmentLoadout
     private void AddArmor(Slot slot, string name)
     {
         Sprite icon = Resources.Load<Sprite>("EquipmentSlotIcons/" + slot);
-        var item = new Item(name + " яростного берсерка", "Добротный",
-            new Color32(119, 220, 129, 255), icon, slot);
+        var item = Register(new Item("berserker-" + slot.ToString().ToLowerInvariant(),
+            name + " яростного берсерка", "Добротный", new Color32(119, 220, 129, 255), icon, slot));
         berserkerArmor.Add(slot, item);
         FirstFreeCell().Content = item;
+    }
+
+    private Item Register(Item item)
+    {
+        catalog.Add(item.Id, item);
+        return item;
+    }
+
+    public Item FindItem(string id) => !string.IsNullOrEmpty(id) && catalog.TryGetValue(id, out Item item) ? item : null;
+
+    public void RestoreInventory(string[] items)
+    {
+        EquippedBag.Content ??= standardBag;
+        for (int i = 0; i < inventory.Length; i++)
+            inventory[i].Content = i < items.Length ? FindItem(items[i]) : null;
     }
 
     public Cell FirstFreeCell()

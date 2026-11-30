@@ -22,6 +22,13 @@ public sealed class SwordEquipment : MonoBehaviour
     private bool attackAfterDraw;
     private bool equipped = true;
     public bool IsBusy => pendingState != 0;
+    public bool IsDrawn => drawn;
+
+    public void RestoreDrawn(bool value)
+    {
+        if (equipped && backMount != null)
+            AttachSword(value);
+    }
 
     public void SetEquipped(bool value)
     {

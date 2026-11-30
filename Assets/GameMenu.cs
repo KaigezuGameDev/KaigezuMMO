@@ -21,6 +21,11 @@ public sealed class GameMenu : MonoBehaviour
     private TemperingMenu tempering;
     private Coroutine returnToCharacters;
     private Text returnLabel;
+    private CubeMovement movement;
+    private PlayerSkills playerSkills;
+    private SwordEquipment sword;
+    private bool characterReady;
+    private float autosaveAt;
 
     public static bool IsOpen { get; private set; }
     public bool IsCharacterEquipmentOpen => characterEquipment != null && characterEquipment.gameObject.activeSelf;
@@ -30,7 +35,7 @@ public sealed class GameMenu : MonoBehaviour
         if (bindingsButton != null)
         {
             returnLabel = AddPauseAction("Выбрать персонажа", -52f, BeginCharacterReturn);
-            AddPauseAction("Выйти из игры", -104f, CharacterSession.Quit);
+            AddPauseAction("Выйти из игры", -104f, Quit);
             bindingsButton.onClick.AddListener(OpenBindings);
         }
         var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
@@ -43,8 +48,50 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Start()
     {
-        if (CharacterSession.EnteredThroughSelection)
-            EnsureCharacterEquipment();
+        var character = CharacterSession.Active;
+        if (character == null)
+            return;
+        EnsureCharacterEquipment();
+        movement = GetComponent<CubeMovement>();
+        playerSkills = GetComponent<PlayerSkills>();
+        sword = GetComponent<SwordEquipment>();
+        movement?.RestoreCharacter(character);
+        playerSkills?.RestoreLayout(character.skillBar);
+        sword?.RestoreDrawn(character.swordDrawn);
+        characterReady = characterEquipment != null;
+        SaveCharacter();
+    }
+
+    private bool SaveCharacter()
+    {
+        var character = CharacterSession.Active;
+        if (character == null || !characterReady)
+            return true;
+        autosaveAt = Time.unscaledTime + 30f;
+        characterEquipment.Capture(character);
+        character.scene = gameObject.scene.name;
+        character.hasPosition = true;
+        character.position = transform.position;
+        character.rotation = transform.rotation;
+        character.skillBar = playerSkills?.CaptureLayout();
+        character.swordDrawn = sword != null && sword.IsDrawn;
+        if (movement != null)
+            character.stamina = movement.Stamina;
+        return CharacterSaveStore.Save(character);
+    }
+
+    private void Quit()
+    {
+        if (SaveCharacter())
+            CharacterSession.Quit();
+    }
+
+    private void OnApplicationQuit() => SaveCharacter();
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused)
+            SaveCharacter();
     }
 
     private Text AddPauseAction(string title, float offset, System.Action click)
@@ -62,6 +109,8 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Update()
     {
+        if (characterReady && Time.unscaledTime >= autosaveAt)
+            SaveCharacter();
         GameBindings.RefreshInput();
         if (tempering != null && tempering.IsVisible)
         {
@@ -155,6 +204,9 @@ public sealed class GameMenu : MonoBehaviour
             yield return new WaitForSecondsRealtime(1f);
         }
         returnToCharacters = null;
+        returnLabel.text = "Выбрать персонажа";
+        if (!SaveCharacter())
+            yield break;
         Resume();
         CharacterSession.ReturnToSelection();
     }

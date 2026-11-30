@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 public sealed class PlayerSkills : MonoBehaviour
@@ -46,6 +47,20 @@ public sealed class PlayerSkills : MonoBehaviour
     {
         for (int i = 0; i < slots.Length; i++)
             slots[i].SetSlotNumber(i + 1);
+    }
+
+    public SkillBarSlot.Skill[] CaptureLayout() => Array.ConvertAll(slots, slot => slot.AssignedSkill);
+
+    public void RestoreLayout(SkillBarSlot.Skill[] layout)
+    {
+        if (layout?.Length != slots.Length)
+            return;
+        for (int i = 0; i < slots.Length; i++)
+        {
+            int match = Array.FindIndex(slots, i, slot => slot.AssignedSkill == layout[i]);
+            if (match >= 0)
+                SwapSlots(slots[match], slots[i]);
+        }
     }
 
     public void SwapSlots(SkillBarSlot source, SkillBarSlot destination)

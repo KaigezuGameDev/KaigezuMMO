@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -6,6 +8,9 @@ using UnityEngine.UI;
 
 public sealed class CharacterSelectionMenu : MonoBehaviour
 {
+    private const int PageSize = 7;
+    [SerializeField] private ModularArmorVisual preview;
+    [SerializeField] private GameObject previewSword;
     private static readonly Color32 Surface = new(24, 31, 45, 250);
     private static readonly Color32 ButtonColor = new(32, 54, 82, 255);
     private static readonly Color32 Accent = new(255, 215, 142, 255);
@@ -16,6 +21,16 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
     private GameObject creation;
     private BindingsMenu bindings;
     private bool transitioning;
+    private List<CharacterSave> characters;
+    private CharacterSave selected;
+    private RectTransform list;
+    private Text selectedName;
+    private Button playButton;
+    private int page;
+    private InputField nameInput;
+    private Text creationStatus;
+    private Text appearanceLabel;
+    private bool shaved;
 
     private void Awake()
     {
@@ -36,7 +51,14 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
             var events = new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             events.transform.SetParent(transform, false);
         }
+        characters = CharacterSaveStore.LoadAll();
+        selected = characters.Find(character => character.id == CharacterSession.LastSelectedId) ??
+            characters.Find(character => character.id == CharacterSave.TesterId) ?? characters.Find(_ => true);
+        page = selected == null ? 0 : characters.IndexOf(selected) / PageSize;
+        BuildPreviewDragArea();
         BuildSelection();
+        RefreshList();
+        ShowPreview(selected);
     }
 
     private void Update()
@@ -48,6 +70,37 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
             return;
         if (!selection.activeSelf)
             ShowSelection();
+    }
+
+    private void BuildPreviewDragArea()
+    {
+        var area = Panel(root, "Вращение персонажа", Vector2.zero, Vector2.zero, Vector2.zero, Color.clear);
+        area.anchorMin = new Vector2(.19f, .15f);
+        area.anchorMax = new Vector2(.73f, .91f);
+        var trigger = area.gameObject.AddComponent<EventTrigger>();
+        var drag = new EventTrigger.Entry { eventID = EventTriggerType.Drag };
+        drag.callback.AddListener(data =>
+        {
+            if (preview != null && preview.gameObject.activeSelf &&
+                data is PointerEventData pointer && pointer.button == PointerEventData.InputButton.Left &&
+                (bindings == null || !bindings.gameObject.activeSelf))
+                preview.transform.Rotate(Vector3.up, -pointer.delta.x * (360f / Mathf.Max(Screen.width, 1)), Space.World);
+        });
+        trigger.triggers.Add(drag);
+    }
+
+    private void ShowPreview(CharacterSave character)
+    {
+        if (preview == null)
+            return;
+        preview.gameObject.SetActive(character != null);
+        if (character == null)
+            return;
+        preview.SetAppearance(character.appearance);
+        foreach (EquipmentLoadout.Slot slot in Enum.GetValues(typeof(EquipmentLoadout.Slot)))
+            preview.SetEquipped(slot, character.IsEquipped(slot));
+        if (previewSword != null)
+            previewSword.SetActive(character.IsEquipped(EquipmentLoadout.Slot.Weapon));
     }
 
     private void BuildSelection()
@@ -63,41 +116,141 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         var side = Panel(layer, "Список персонажей", new Vector2(1, .5f), new Vector2(-166, 0), new Vector2(284, 620), Surface);
         var header = Panel(side, "Шапка", new Vector2(.5f, 1), new Vector2(0, -29), new Vector2(284, 58), ButtonColor);
         Label(header, "Выбор персонажа", 22, Color.white, true);
-        var card = Panel(side, "KaigezuDev", new Vector2(.5f, 1), new Vector2(0, -105), new Vector2(246, 56), ButtonColor);
-        Panel(card, "Выбран", new Vector2(0, .5f), new Vector2(2, 0), new Vector2(4, 56), Accent);
-        Label(card, CharacterSession.Name, 20, Accent, true);
+        list = Rect(side, "Персонажи", new Vector2(.5f, 1), Vector2.zero, Vector2.zero);
         Button(side, "Создать персонажа", new Vector2(.5f, 0), new Vector2(0, 46), new Vector2(246, 46), ShowCreation);
 
         var action = Panel(layer, "Выбранный персонаж", new Vector2(.5f, 0), new Vector2(-82, 82), new Vector2(292, 110), Surface);
-        Label(Rect(action, "Имя", new Vector2(.5f, 1), new Vector2(0, -24), new Vector2(270, 40)),
-            CharacterSession.Name, 24, Accent, true);
-        Button(action, "Играть", new Vector2(.5f, 0), new Vector2(0, 32), new Vector2(256, 46), Play);
+        selectedName = Label(Rect(action, "Имя", new Vector2(.5f, 1), new Vector2(0, -24), new Vector2(270, 40)),
+            "", 24, Accent, true);
+        playButton = Button(action, "Играть", new Vector2(.5f, 0), new Vector2(0, 32), new Vector2(256, 46), Play);
         Button(layer, "Бинды", Vector2.zero, new Vector2(110, 88), new Vector2(170, 39), ShowBindings);
         Button(layer, "Выйти из игры", Vector2.zero, new Vector2(110, 42), new Vector2(170, 39), CharacterSession.Quit);
     }
 
+    private void RefreshList()
+    {
+        foreach (Transform child in list)
+        {
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
+        int first = page * PageSize;
+        for (int i = first; i < Mathf.Min(first + PageSize, characters.Count); i++)
+        {
+            var character = characters[i];
+            var row = Button(list, character.name, Vector2.one * .5f, new Vector2(0, -95 - (i - first) * 60),
+                new Vector2(246, 55), () => Select(character));
+            if (character == selected)
+                row.GetComponentInChildren<Text>().color = Accent;
+        }
+        if (characters.Count > PageSize)
+        {
+            Button(list, "‹", Vector2.one * .5f, new Vector2(-100, -506), new Vector2(46, 36),
+                () => ChangePage(-1)).interactable = page > 0;
+            Button(list, "›", Vector2.one * .5f, new Vector2(100, -506), new Vector2(46, 36),
+                () => ChangePage(1)).interactable = first + PageSize < characters.Count;
+            Label(Rect(list, "Страница", Vector2.one * .5f, new Vector2(0, -506), new Vector2(130, 36)),
+                $"{page + 1} / {(characters.Count + PageSize - 1) / PageSize}", 16, Muted);
+        }
+        selectedName.text = selected == null ? "Нет персонажей" : $"{selected.name} · Воин";
+        selectedName.resizeTextForBestFit = true;
+        selectedName.resizeTextMaxSize = 24;
+        playButton.interactable = selected != null;
+    }
+
+    private void ChangePage(int step)
+    {
+        page += step;
+        RefreshList();
+    }
+
+    private void Select(CharacterSave character)
+    {
+        selected = character;
+        ShowPreview(character);
+        RefreshList();
+    }
+
     private void Play()
     {
-        if (transitioning)
+        if (transitioning || selected == null)
             return;
         transitioning = true;
-        CharacterSession.Play();
+        CharacterSession.Play(selected);
     }
 
     private void ShowCreation()
     {
         if (creation == null)
         {
-            var panel = Panel(root, "Создание персонажа", new Vector2(.5f, .5f), Vector2.zero, new Vector2(464, 238), Surface);
+            var panel = Panel(root, "Создание персонажа", new Vector2(1, .5f), new Vector2(-201, 0),
+                new Vector2(354, 338), Surface);
             creation = panel.gameObject;
-            Label(Rect(panel, "Заголовок", new Vector2(.5f, 1), new Vector2(0, -40), new Vector2(430, 48)),
+            Label(Rect(panel, "Заголовок", new Vector2(.5f, 1), new Vector2(0, -34), new Vector2(330, 48)),
                 "Создание персонажа", 26, Accent, true);
-            Label(Rect(panel, "Статус", new Vector2(.5f, .5f), Vector2.zero, new Vector2(424, 54)),
-                "Редактор персонажа в разработке", 18, Muted);
-            Button(panel, "Назад", new Vector2(.5f, 0), new Vector2(0, 42), new Vector2(240, 44), ShowSelection);
+            Label(Rect(panel, "Класс", new Vector2(.5f, 1), new Vector2(0, -75), new Vector2(330, 36)),
+                "Воин", 19, Muted);
+            var field = Panel(panel, "Имя героя", new Vector2(.5f, 1), new Vector2(0, -124), new Vector2(294, 44), ButtonColor);
+            var value = Label(field, "", 20, Color.white);
+            var placeholder = Label(field, "Имя персонажа", 18, Muted);
+            nameInput = field.gameObject.AddComponent<InputField>();
+            nameInput.textComponent = value;
+            nameInput.placeholder = placeholder;
+            nameInput.characterLimit = 20;
+            var appearance = Button(panel, "Причёска", new Vector2(.5f, 1), new Vector2(0, -177), new Vector2(294, 44),
+                () => UpdateAppearance(!shaved));
+            appearanceLabel = appearance.GetComponentInChildren<Text>();
+            creationStatus = Label(Rect(panel, "Ошибка", new Vector2(.5f, 0), new Vector2(0, 97), new Vector2(310, 34)),
+                "", 15, Accent);
+            Button(panel, "Назад", new Vector2(.5f, 0), new Vector2(-76, 44), new Vector2(136, 44), ShowSelection);
+            Button(panel, "Создать", new Vector2(.5f, 0), new Vector2(76, 44), new Vector2(136, 44), CreateCharacter);
         }
         selection.SetActive(false);
         creation.SetActive(true);
+        nameInput.text = "";
+        creationStatus.text = "";
+        UpdateAppearance(false);
+        nameInput.Select();
+        nameInput.ActivateInputField();
+    }
+
+    private void UpdateAppearance(bool value)
+    {
+        shaved = value;
+        appearanceLabel.text = shaved ? "Причёска · без волос" : "Причёска · стандартная";
+        ShowPreview(new CharacterSave { appearance = shaved ? "shaved" : "default" });
+    }
+
+    private void CreateCharacter()
+    {
+        string name = nameInput.text.Trim();
+        if (name.Length < 2 || !char.IsLetter(name[0]) ||
+            !Array.TrueForAll(name.ToCharArray(), c => char.IsLetterOrDigit(c) || c == '-'))
+        {
+            creationStatus.text = "Имя: от 2 до 20 букв, цифр или дефисов";
+            return;
+        }
+        if (characters.Exists(character => string.Equals(character.name, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            creationStatus.text = "Это имя уже занято";
+            return;
+        }
+        var characterData = new CharacterSave
+        {
+            id = Guid.NewGuid().ToString("N"),
+            name = name,
+            appearance = shaved ? "shaved" : "default"
+        };
+        if (!CharacterSaveStore.Save(characterData))
+        {
+            creationStatus.text = "Не удалось сохранить персонажа";
+            return;
+        }
+        characters.Add(characterData);
+        characters.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.name, b.name));
+        page = characters.IndexOf(characterData) / PageSize;
+        Select(characterData);
+        ShowSelection();
     }
 
     private void ShowBindings()
@@ -120,9 +273,10 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         if (bindings != null)
             bindings.gameObject.SetActive(false);
         selection.SetActive(true);
+        ShowPreview(selected);
     }
 
-    private void Button(RectTransform parent, string title, Vector2 anchor, Vector2 position, Vector2 size, System.Action onClick)
+    private Button Button(RectTransform parent, string title, Vector2 anchor, Vector2 position, Vector2 size, Action onClick)
     {
         var rect = Panel(parent, title, anchor, position, size, ButtonColor);
         var button = rect.gameObject.AddComponent<Button>();
@@ -130,9 +284,10 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         button.onClick.AddListener(() => onClick());
         Label(rect, title, 18, Color.white, true);
+        return button;
     }
 
-    private void Label(RectTransform parent, string title, int size, Color color, bool bold = false)
+    private Text Label(RectTransform parent, string title, int size, Color color, bool bold = false)
     {
         var label = new GameObject("Текст", typeof(RectTransform), typeof(Text)).GetComponent<Text>();
         label.transform.SetParent(parent, false);
@@ -146,6 +301,7 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         label.color = color;
         label.text = title;
         label.raycastTarget = false;
+        return label;
     }
 
     private static RectTransform Panel(RectTransform parent, string name, Vector2 anchor, Vector2 position, Vector2 size, Color color)
