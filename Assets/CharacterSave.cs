@@ -8,6 +8,10 @@ public sealed class CharacterSave
 {
     public const string TesterId = "kaigezu-dev";
     public const int CurrentVersion = 1;
+    public const int MaxLevel = 40;
+    public const int ExperiencePerLevel = 10;
+    public const int MaxHealth = 100;
+    public const int MaxMadness = 100;
 
     public int schemaVersion = CurrentVersion;
     public string id;
@@ -23,6 +27,23 @@ public sealed class CharacterSave
     public SkillBarSlot.Skill[] skillBar;
     public bool swordDrawn;
     public float stamina = -1f;
+    public int level = 1;
+    public int experience;
+    public int health = MaxHealth;
+    public int madness;
+
+    public void SetLevel(int value)
+    {
+        level = Mathf.Clamp(value, 1, MaxLevel);
+        experience = 0;
+    }
+
+    public void AddExperience(int amount)
+    {
+        long total = experience + (long)Mathf.Max(0, amount);
+        level = (int)Math.Min(MaxLevel, level + total / ExperiencePerLevel);
+        experience = level == MaxLevel ? 0 : (int)(total % ExperiencePerLevel);
+    }
 
     [Serializable]
     public sealed class EquippedItem
@@ -58,6 +79,7 @@ public static class CharacterSaveStore
                     if (data == null || data.schemaVersion != CharacterSave.CurrentVersion ||
                         data.id != Path.GetFileNameWithoutExtension(path) || string.IsNullOrWhiteSpace(data.name))
                         throw new InvalidDataException("Invalid character save or unsupported schema.");
+                    data.level = Mathf.Clamp(data.level, 1, CharacterSave.MaxLevel);
                     characters.Add(data);
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)

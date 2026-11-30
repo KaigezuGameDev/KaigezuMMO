@@ -93,6 +93,31 @@ public sealed class EquipmentLoadout
 
     public Item FindItem(string id) => !string.IsNullOrEmpty(id) && catalog.TryGetValue(id, out Item item) ? item : null;
 
+    public string GrantItem(string name, int count)
+    {
+        Item match = FindItem(name);
+        foreach (var item in catalog.Values)
+        {
+            if (string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                match = item;
+                break;
+            }
+        }
+        if (match == null)
+            return "Предмет не найден.";
+        int free = 0;
+        for (int i = 0; i < Capacity; i++)
+            if (inventory[i].Content == null)
+                free++;
+        if (count < 1 || count > free)
+            return $"Свободных ячеек в сумке: {free}.";
+        for (int i = 0; i < count; i++)
+            FirstFreeCell().Content = match;
+        Changed?.Invoke();
+        return null;
+    }
+
     public void RestoreInventory(string[] items)
     {
         EquippedBag.Content ??= standardBag;

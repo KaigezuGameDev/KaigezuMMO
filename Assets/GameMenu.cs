@@ -1,4 +1,5 @@
 using System.Collections;
+using System;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -25,6 +26,9 @@ public sealed class GameMenu : MonoBehaviour
     private CubeMovement movement;
     private PlayerSkills playerSkills;
     private SwordEquipment sword;
+    private PlayerHud playerHud;
+    private LocalAdminConsole adminConsole;
+    private CharacterSave hudCharacter;
     private bool characterReady;
     private float autosaveAt;
 
@@ -56,9 +60,18 @@ public sealed class GameMenu : MonoBehaviour
         var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
         var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
         PlayerNickname.Create(canvas, GetComponent<Collider>(), character?.name ?? "KaigezuDev", label?.font);
+        hudCharacter = character ?? new CharacterSave { name = "KaigezuDev" };
+        EnsureCharacterEquipment();
+        if (canvas != null)
+        {
+            Font font = label?.font ?? Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            playerHud = new PlayerHud(canvas, font, transform, hudCharacter);
+            adminConsole = new LocalAdminConsole(canvas, font, ExecuteAdminCommand);
+            if (characterEquipment != null)
+                characterEquipment.AppearanceChanged += playerHud.RefreshPortrait;
+        }
         if (character == null)
             return;
-        EnsureCharacterEquipment();
         movement = GetComponent<CubeMovement>();
         playerSkills = GetComponent<PlayerSkills>();
         sword = GetComponent<SwordEquipment>();
@@ -126,9 +139,25 @@ public sealed class GameMenu : MonoBehaviour
 
     private void Update()
     {
+        playerHud?.RefreshStats();
         if (characterReady && Time.unscaledTime >= autosaveAt)
             SaveCharacter();
         GameBindings.RefreshInput();
+        var keyboard = Keyboard.current;
+        if (adminConsole?.IsOpen == true)
+        {
+            if (keyboard?.backquoteKey.wasPressedThisFrame == true || keyboard?.escapeKey.wasPressedThisFrame == true)
+                Resume();
+            else if (keyboard?.enterKey.wasPressedThisFrame == true || keyboard?.numpadEnterKey.wasPressedThisFrame == true)
+                adminConsole.Submit();
+            return;
+        }
+        if (!IsOpen && adminConsole != null && keyboard?.backquoteKey.wasPressedThisFrame == true)
+        {
+            PauseGameplay();
+            adminConsole.Show();
+            return;
+        }
         if (tempering != null && tempering.IsVisible)
         {
             if (Keyboard.current?.escapeKey.wasPressedThisFrame == true)
@@ -174,6 +203,44 @@ public sealed class GameMenu : MonoBehaviour
         }
         else if (menu != null && (targetSelection == null || !targetSelection.ClearSelection()))
             Open();
+    }
+
+    private string ExecuteAdminCommand(string command)
+    {
+        int first = command.IndexOf(' ');
+        int last = command.LastIndexOf(' ');
+        if (first < 1 || last <= first || !int.TryParse(command.Substring(last + 1), out int number))
+            return "Формат: команда, имя или название предмета, число.";
+
+        string value = command.Substring(first + 1, last - first - 1).Trim();
+        switch (command.Substring(0, first).ToLowerInvariant())
+        {
+            case "/givelvl":
+                if (number < 1 || number > CharacterSave.MaxLevel)
+                    return $"Введите уровень от 1 до {CharacterSave.MaxLevel}.";
+                if (string.Equals(hudCharacter.name, value, StringComparison.OrdinalIgnoreCase))
+                {
+                    hudCharacter.SetLevel(number);
+                    playerHud.RefreshStats();
+                    return SaveCharacter() ? $"Уровень {number} установлен." : "Не удалось записать уровень.";
+                }
+                var other = CharacterSaveStore.LoadAll().Find(hero => string.Equals(hero.name, value, StringComparison.OrdinalIgnoreCase));
+                if (other == null)
+                    return "Персонаж не найден.";
+                other.SetLevel(number);
+                return CharacterSaveStore.Save(other) ? $"Уровень {number} установлен для «{other.name}»." : "Не удалось записать уровень.";
+            case "/giveitem":
+                if (number < 1)
+                    return "Количество должно быть больше нуля.";
+                if (characterEquipment == null)
+                    return "Сумка недоступна.";
+                string error = characterEquipment.GrantItem(value, number);
+                if (error != null)
+                    return error;
+                return SaveCharacter() ? $"В сумку добавлено: {number}." : "Не удалось записать содержимое сумки.";
+            default:
+                return "Неизвестная команда.";
+        }
     }
 
     private void ToggleCharacterEquipment(bool inventory)
@@ -327,6 +394,7 @@ public sealed class GameMenu : MonoBehaviour
             return;
 
         IsOpen = false;
+        adminConsole?.Hide();
         if (settings?.IsOpen == true)
             CloseSettings();
         CancelCharacterReturn();
@@ -364,6 +432,9 @@ public sealed class GameMenu : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (playerHud != null && characterEquipment != null)
+            characterEquipment.AppearanceChanged -= playerHud.RefreshPortrait;
+        playerHud?.Dispose();
         if (tempering != null)
             Destroy(tempering.gameObject);
     }
