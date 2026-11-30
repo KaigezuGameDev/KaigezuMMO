@@ -41,6 +41,8 @@ public sealed class GameMenu : MonoBehaviour
             bindingsButton.onClick.AddListener(OpenBindings);
         }
         var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
+        if (canvas != null && canvas.rootCanvas.TryGetComponent<CanvasScaler>(out var scaler))
+            scaler.referenceResolution /= GameSettings.InterfaceScale;
         if (anvil != null && canvas != null)
         {
             var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;

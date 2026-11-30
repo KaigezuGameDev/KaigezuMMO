@@ -51,7 +51,7 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         ui.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
         var scaler = ui.GetComponent<CanvasScaler>();
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1280, 720);
+        scaler.referenceResolution = new Vector2(1280, 720) / GameSettings.InterfaceScale;
         scaler.matchWidthOrHeight = 1f;
         root = (RectTransform)ui.transform;
         if (EventSystem.current == null)

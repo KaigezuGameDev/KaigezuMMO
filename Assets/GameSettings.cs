@@ -3,6 +3,7 @@ using UnityEngine;
 
 public static class GameSettings
 {
+    public const float InterfaceScale = 0.85f;
     private const string WidthKey = "Settings.Display.Width";
     private const string HeightKey = "Settings.Display.Height";
     private const string ModeKey = "Settings.Display.Mode";

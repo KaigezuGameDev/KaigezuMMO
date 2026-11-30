@@ -33,6 +33,7 @@ public sealed class CombatTarget : MonoBehaviour
         {
             worldName.text = gameObject.name;
             worldName.color = DispositionColor;
+            worldName.rectTransform.localScale *= GameSettings.InterfaceScale;
         }
     }
 
