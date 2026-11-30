@@ -17,6 +17,7 @@ public sealed class GameMenu : MonoBehaviour
     private RenderTexture blurredFrame;
     private float previousTimeScale;
     private BindingsMenu bindings;
+    private SettingsMenu settings;
     private CharacterEquipmentMenu characterEquipment;
     private TemperingMenu tempering;
     private Coroutine returnToCharacters;
@@ -34,8 +35,9 @@ public sealed class GameMenu : MonoBehaviour
     {
         if (bindingsButton != null)
         {
-            returnLabel = AddPauseAction("Выбрать персонажа", -52f, BeginCharacterReturn);
-            AddPauseAction("Выйти из игры", -104f, Quit);
+            AddPauseAction("Настройки", -52f, OpenSettings);
+            returnLabel = AddPauseAction("Выбрать персонажа", -104f, BeginCharacterReturn);
+            AddPauseAction("Выйти из игры", -156f, Quit);
             bindingsButton.onClick.AddListener(OpenBindings);
         }
         var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
@@ -49,6 +51,9 @@ public sealed class GameMenu : MonoBehaviour
     private void Start()
     {
         var character = CharacterSession.Active;
+        var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
+        var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
+        PlayerNickname.Create(canvas, GetComponent<Collider>(), character?.name ?? "KaigezuDev", label?.font);
         if (character == null)
             return;
         EnsureCharacterEquipment();
@@ -86,7 +91,17 @@ public sealed class GameMenu : MonoBehaviour
             CharacterSession.Quit();
     }
 
+#if UNITY_EDITOR
+    private void OnEnable() => UnityEditor.EditorApplication.playModeStateChanged += SaveBeforePlayModeStops;
+
+    private void SaveBeforePlayModeStops(UnityEditor.PlayModeStateChange state)
+    {
+        if (state == UnityEditor.PlayModeStateChange.ExitingPlayMode)
+            SaveCharacter();
+    }
+#else
     private void OnApplicationQuit() => SaveCharacter();
+#endif
 
     private void OnApplicationPause(bool paused)
     {
@@ -142,7 +157,12 @@ public sealed class GameMenu : MonoBehaviour
 
         if (IsOpen)
         {
-            if (bindings != null && bindings.gameObject.activeSelf)
+            if (settings?.IsOpen == true)
+            {
+                if (!settings.CloseLists())
+                    CloseSettings();
+            }
+            else if (bindings != null && bindings.gameObject.activeSelf)
             {
                 if (!bindings.CancelCapture())
                     CloseBindings();
@@ -188,6 +208,20 @@ public sealed class GameMenu : MonoBehaviour
         }
         menuContent.SetActive(false);
         bindings.Show();
+    }
+
+    private void OpenSettings()
+    {
+        CancelCharacterReturn();
+        settings ??= new SettingsMenu(menu.transform, bindingsButton.GetComponentInChildren<Text>(true).font, CloseSettings);
+        menuContent.SetActive(false);
+        settings.Show();
+    }
+
+    private void CloseSettings()
+    {
+        settings.Hide();
+        menuContent.SetActive(true);
     }
 
     private void BeginCharacterReturn()
@@ -291,6 +325,8 @@ public sealed class GameMenu : MonoBehaviour
             return;
 
         IsOpen = false;
+        if (settings?.IsOpen == true)
+            CloseSettings();
         CancelCharacterReturn();
         Time.timeScale = previousTimeScale;
         if (tempering != null)
@@ -316,6 +352,9 @@ public sealed class GameMenu : MonoBehaviour
 
     private void OnDisable()
     {
+#if UNITY_EDITOR
+        UnityEditor.EditorApplication.playModeStateChanged -= SaveBeforePlayModeStops;
+#endif
         if (characterEquipment != null)
             characterEquipment.Close();
         Resume();
