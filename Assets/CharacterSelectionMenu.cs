@@ -8,13 +8,14 @@ using UnityEngine.UI;
 
 public sealed class CharacterSelectionMenu : MonoBehaviour
 {
-    private const int PageSize = 7;
+    private const int PageSize = 6;
     [SerializeField] private ModularArmorVisual preview;
     [SerializeField] private GameObject previewSword;
     private static readonly Color32 Surface = new(24, 31, 45, 250);
     private static readonly Color32 ButtonColor = new(32, 54, 82, 255);
     private static readonly Color32 Accent = new(255, 215, 142, 255);
     private static readonly Color32 Muted = new(171, 186, 209, 255);
+    private static readonly Color32 DeleteColor = new(143, 43, 53, 255);
     private Font font;
     private RectTransform root;
     private GameObject selection;
@@ -26,6 +27,13 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
     private RectTransform list;
     private Text selectedName;
     private Button playButton;
+    private Button deleteButton;
+    private GameObject deleteDialog;
+    private CharacterSave pendingDeletion;
+    private InputField deleteNameInput;
+    private Text deletePrompt;
+    private Text deleteStatus;
+    private Button confirmDeleteButton;
     private int page;
     private InputField nameInput;
     private Text creationStatus;
@@ -66,6 +74,11 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         GameBindings.RefreshInput();
         if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
             return;
+        if (pendingDeletion != null)
+        {
+            CloseDeleteDialog();
+            return;
+        }
         if (bindings != null && bindings.gameObject.activeSelf && bindings.CancelCapture())
             return;
         if (!selection.activeSelf)
@@ -83,6 +96,7 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         {
             if (preview != null && preview.gameObject.activeSelf &&
                 data is PointerEventData pointer && pointer.button == PointerEventData.InputButton.Left &&
+                pendingDeletion == null &&
                 (bindings == null || !bindings.gameObject.activeSelf))
                 preview.transform.Rotate(Vector3.up, -pointer.delta.x * (360f / Mathf.Max(Screen.width, 1)), Space.World);
         });
@@ -117,7 +131,9 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         var header = Panel(side, "Шапка", new Vector2(.5f, 1), new Vector2(0, -29), new Vector2(284, 58), ButtonColor);
         Label(header, "Выбор персонажа", 22, Color.white, true);
         list = Rect(side, "Персонажи", new Vector2(.5f, 1), Vector2.zero, Vector2.zero);
-        Button(side, "Создать персонажа", new Vector2(.5f, 0), new Vector2(0, 46), new Vector2(246, 46), ShowCreation);
+        var footer = new Vector2(.5f, 0);
+        Button(side, "Создать персонажа", footer, new Vector2(0, 94), new Vector2(246, 44), ShowCreation);
+        deleteButton = Button(side, "Удалить персонажа", footer, new Vector2(0, 43), new Vector2(246, 44), ShowDeleteDialog, DeleteColor);
 
         var action = Panel(layer, "Выбранный персонаж", new Vector2(.5f, 0), new Vector2(-82, 82), new Vector2(292, 110), Surface);
         selectedName = Label(Rect(action, "Имя", new Vector2(.5f, 1), new Vector2(0, -24), new Vector2(270, 40)),
@@ -145,17 +161,18 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         }
         if (characters.Count > PageSize)
         {
-            Button(list, "‹", Vector2.one * .5f, new Vector2(-100, -506), new Vector2(46, 36),
+            Button(list, "‹", Vector2.one * .5f, new Vector2(-100, -471), new Vector2(46, 36),
                 () => ChangePage(-1)).interactable = page > 0;
-            Button(list, "›", Vector2.one * .5f, new Vector2(100, -506), new Vector2(46, 36),
+            Button(list, "›", Vector2.one * .5f, new Vector2(100, -471), new Vector2(46, 36),
                 () => ChangePage(1)).interactable = first + PageSize < characters.Count;
-            Label(Rect(list, "Страница", Vector2.one * .5f, new Vector2(0, -506), new Vector2(130, 36)),
+            Label(Rect(list, "Страница", Vector2.one * .5f, new Vector2(0, -471), new Vector2(130, 36)),
                 $"{page + 1} / {(characters.Count + PageSize - 1) / PageSize}", 16, Muted);
         }
         selectedName.text = selected == null ? "Нет персонажей" : $"{selected.name} · Воин";
         selectedName.resizeTextForBestFit = true;
         selectedName.resizeTextMaxSize = 24;
         playButton.interactable = selected != null;
+        deleteButton.interactable = selected != null;
     }
 
     private void ChangePage(int step)
@@ -179,6 +196,67 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         CharacterSession.Play(selected);
     }
 
+    private void ShowDeleteDialog()
+    {
+        if (selected == null || transitioning || pendingDeletion != null)
+            return;
+
+        if (deleteDialog == null)
+        {
+            var center = new Vector2(.5f, .5f);
+            var overlay = Panel(root, "Подтверждение удаления", center, Vector2.zero, Vector2.zero, new Color(0, 0, 0, .55f));
+            overlay.anchorMin = Vector2.zero;
+            overlay.anchorMax = Vector2.one;
+            deleteDialog = overlay.gameObject;
+            var panel = Panel(overlay, "Удаление персонажа", center, Vector2.zero, new Vector2(408, 244), Surface);
+            Label(Rect(panel, "Заголовок", center, new Vector2(0, 87), new Vector2(370, 37)),
+                "Удалить персонажа?", 24, Color.white, true);
+            deletePrompt = Label(Rect(panel, "Имя для подтверждения", center, new Vector2(0, 47), new Vector2(378, 40)),
+                "", 17, Accent);
+            deleteNameInput = NameField(panel, "Введите никнейм", center, new Vector2(0, 2), new Vector2(350, 42));
+            deleteStatus = Label(Rect(panel, "Статус", center, new Vector2(0, -35), new Vector2(378, 28)), "", 15, Accent);
+            Button(panel, "Отмена", center, new Vector2(-92, -82), new Vector2(166, 41), CloseDeleteDialog);
+            confirmDeleteButton = Button(panel, "Подтвердить", center, new Vector2(92, -82), new Vector2(166, 41), ConfirmDeletion, DeleteColor);
+            deleteNameInput.onValueChanged.AddListener(value =>
+                confirmDeleteButton.interactable = value == pendingDeletion?.name);
+        }
+
+        pendingDeletion = selected;
+        deletePrompt.text = $"Введите никнейм «{selected.name}»";
+        deleteNameInput.text = "";
+        deleteStatus.text = "";
+        confirmDeleteButton.interactable = false;
+        deleteDialog.transform.SetAsLastSibling();
+        deleteDialog.SetActive(true);
+        deleteNameInput.Select();
+        deleteNameInput.ActivateInputField();
+    }
+
+    private void CloseDeleteDialog()
+    {
+        pendingDeletion = null;
+        deleteDialog.SetActive(false);
+    }
+
+    private void ConfirmDeletion()
+    {
+        if (pendingDeletion == null || deleteNameInput.text != pendingDeletion.name)
+            return;
+
+        if (!CharacterSaveStore.Delete(pendingDeletion))
+        {
+            deleteStatus.text = "Не удалось удалить персонажа";
+            return;
+        }
+
+        int index = characters.IndexOf(pendingDeletion);
+        characters.RemoveAt(index);
+        CloseDeleteDialog();
+        index = Mathf.Min(index, characters.Count - 1);
+        page = index < 0 ? 0 : index / PageSize;
+        Select(index < 0 ? null : characters[index]);
+    }
+
     private void ShowCreation()
     {
         if (creation == null)
@@ -190,12 +268,7 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
                 "Создание персонажа", 26, Accent, true);
             Label(Rect(panel, "Класс", new Vector2(.5f, 1), new Vector2(0, -75), new Vector2(330, 36)),
                 "Воин", 19, Muted);
-            var field = Panel(panel, "Имя героя", new Vector2(.5f, 1), new Vector2(0, -124), new Vector2(294, 44), ButtonColor);
-            var value = Label(field, "", 20, Color.white);
-            var placeholder = Label(field, "Имя персонажа", 18, Muted);
-            nameInput = field.gameObject.AddComponent<InputField>();
-            nameInput.textComponent = value;
-            nameInput.placeholder = placeholder;
+            nameInput = NameField(panel, "Имя персонажа", new Vector2(.5f, 1), new Vector2(0, -124), new Vector2(294, 44));
             nameInput.characterLimit = 20;
             var appearance = Button(panel, "Причёска", new Vector2(.5f, 1), new Vector2(0, -177), new Vector2(294, 44),
                 () => UpdateAppearance(!shaved));
@@ -276,9 +349,19 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         ShowPreview(selected);
     }
 
-    private Button Button(RectTransform parent, string title, Vector2 anchor, Vector2 position, Vector2 size, Action onClick)
+    private InputField NameField(RectTransform parent, string hint, Vector2 anchor, Vector2 position, Vector2 size)
     {
-        var rect = Panel(parent, title, anchor, position, size, ButtonColor);
+        var field = Panel(parent, hint, anchor, position, size, ButtonColor);
+        var input = field.gameObject.AddComponent<InputField>();
+        input.targetGraphic = field.GetComponent<Image>();
+        input.textComponent = Label(field, "", 20, Color.white);
+        input.placeholder = Label(field, hint, 18, Muted);
+        return input;
+    }
+
+    private Button Button(RectTransform parent, string title, Vector2 anchor, Vector2 position, Vector2 size, Action onClick, Color? color = null)
+    {
+        var rect = Panel(parent, title, anchor, position, size, color ?? ButtonColor);
         var button = rect.gameObject.AddComponent<Button>();
         button.targetGraphic = rect.GetComponent<Image>();
         button.navigation = new Navigation { mode = Navigation.Mode.None };

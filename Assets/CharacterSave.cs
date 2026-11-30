@@ -43,6 +43,7 @@ public sealed class CharacterSave
 public static class CharacterSaveStore
 {
     private static string DirectoryPath => Path.Combine(Application.persistentDataPath, "Characters");
+    private static string DeletedPath => Path.Combine(DirectoryPath, "Deleted");
 
     public static List<CharacterSave> LoadAll()
     {
@@ -65,7 +66,8 @@ public static class CharacterSaveStore
                 }
             }
         }
-        if (!File.Exists(Path.Combine(DirectoryPath, CharacterSave.TesterId + ".json")))
+        string testerFile = CharacterSave.TesterId + ".json";
+        if (!File.Exists(Path.Combine(DirectoryPath, testerFile)) && !File.Exists(Path.Combine(DeletedPath, testerFile)))
         {
             var tester = new CharacterSave { id = CharacterSave.TesterId, name = "KaigezuDev" };
             Save(tester);
@@ -73,6 +75,25 @@ public static class CharacterSaveStore
         }
         characters.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.name, b.name));
         return characters;
+    }
+
+    public static bool Delete(CharacterSave data)
+    {
+        if (data == null || (data.id != CharacterSave.TesterId && !Guid.TryParseExact(data.id, "N", out _)))
+            return false;
+
+        try
+        {
+            Directory.CreateDirectory(DeletedPath);
+            string filename = data.id + ".json";
+            File.Move(Path.Combine(DirectoryPath, filename), Path.Combine(DeletedPath, filename));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            Debug.LogError($"Could not delete character '{data.name}': {error.Message}");
+            return false;
+        }
     }
 
     public static bool Save(CharacterSave data)
