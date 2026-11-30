@@ -258,8 +258,13 @@ public sealed class CubeMovement : MonoBehaviour
             return false;
         }
 
-        int zoom = (GameBindings.Pressed(BindingAction.ZoomIn) ? 1 : 0) -
-            (GameBindings.Pressed(BindingAction.ZoomOut) ? 1 : 0);
+        bool portraitZoom = gameMenu != null &&
+            gameMenu.TryZoomCharacterPortrait(mouse.position.ReadValue(), mouse.scroll.ReadValue().y);
+        bool zoomIn = GameBindings.Pressed(BindingAction.ZoomIn) &&
+            (!portraitZoom || GameBindings.Get(BindingAction.ZoomIn).wheel == 0);
+        bool zoomOut = GameBindings.Pressed(BindingAction.ZoomOut) &&
+            (!portraitZoom || GameBindings.Get(BindingAction.ZoomOut).wheel == 0);
+        int zoom = (zoomIn ? 1 : 0) - (zoomOut ? 1 : 0);
         cameraDistance = Mathf.Clamp(cameraDistance - zoom * CameraZoomStep,
             MinCameraDistance, MaxCameraDistance);
 

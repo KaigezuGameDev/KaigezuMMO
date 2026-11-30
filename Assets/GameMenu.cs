@@ -35,6 +35,9 @@ public sealed class GameMenu : MonoBehaviour
     public static bool IsOpen { get; private set; }
     public bool IsCharacterEquipmentOpen => characterEquipment != null && characterEquipment.gameObject.activeSelf;
 
+    public bool TryZoomCharacterPortrait(Vector2 pointer, float scroll) =>
+        characterEquipment != null && characterEquipment.TryZoomPortrait(pointer, scroll);
+
     private void Awake()
     {
         if (bindingsButton != null)

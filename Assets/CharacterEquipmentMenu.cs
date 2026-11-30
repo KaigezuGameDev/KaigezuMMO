@@ -54,6 +54,20 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     public string GrantItem(string name, int count) => loadout.GrantItem(name, count);
 
+    public bool TryZoomPortrait(Vector2 pointer, float scroll)
+    {
+        if (scroll == 0f || !characterPanel.gameObject.activeInHierarchy)
+            return false;
+
+        var canvas = canvasRect.GetComponent<Canvas>();
+        Camera camera = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+        if (!RectTransformUtility.RectangleContainsScreenPoint(characterPanel, pointer, camera))
+            return false;
+
+        portrait.Zoom(scroll);
+        return true;
+    }
+
     public static CharacterEquipmentMenu Create(Canvas canvas, Transform player, SwordEquipment sword, Sprite icon, Font font)
     {
         var menuObject = new GameObject("Character Equipment", typeof(RectTransform), typeof(CharacterEquipmentMenu));
@@ -182,8 +196,13 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         display.transform.SetParent(viewport, false);
         Place((RectTransform)display.transform, Vector2.zero, 257, 406);
         var image = display.GetComponent<RawImage>();
-        image.raycastTarget = false;
         portrait = new CharacterPortrait(image);
+        var orbit = display.AddComponent<EventTrigger>();
+        AddEvent(orbit, EventTriggerType.Drag, pointer =>
+        {
+            if (pointer.button == PointerEventData.InputButton.Left)
+                portrait.Rotate(-pointer.delta.x * (360f / Mathf.Max(Screen.width, 1)));
+        });
 
         for (int i = 0; i < Left.Length; i++)
         {
