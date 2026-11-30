@@ -19,6 +19,8 @@ public sealed class GameMenu : MonoBehaviour
     private BindingsMenu bindings;
     private CharacterEquipmentMenu characterEquipment;
     private TemperingMenu tempering;
+    private Coroutine returnToCharacters;
+    private Text returnLabel;
 
     public static bool IsOpen { get; private set; }
     public bool IsCharacterEquipmentOpen => characterEquipment != null && characterEquipment.gameObject.activeSelf;
@@ -26,13 +28,36 @@ public sealed class GameMenu : MonoBehaviour
     private void Awake()
     {
         if (bindingsButton != null)
+        {
+            returnLabel = AddPauseAction("Выбрать персонажа", -52f, BeginCharacterReturn);
+            AddPauseAction("Выйти из игры", -104f, CharacterSession.Quit);
             bindingsButton.onClick.AddListener(OpenBindings);
+        }
         var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
         if (anvil != null && canvas != null)
         {
             var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
             tempering = TemperingMenu.Create(canvas, anvil, transform, label != null ? label.font : null, Resume);
         }
+    }
+
+    private void Start()
+    {
+        if (CharacterSession.EnteredThroughSelection)
+            EnsureCharacterEquipment();
+    }
+
+    private Text AddPauseAction(string title, float offset, System.Action click)
+    {
+        var button = Instantiate(bindingsButton, bindingsButton.transform.parent);
+        button.name = title;
+        var rect = (RectTransform)button.transform;
+        rect.anchoredPosition += Vector2.up * offset;
+        button.onClick = new Button.ButtonClickedEvent();
+        button.onClick.AddListener(() => click());
+        var label = button.GetComponentInChildren<Text>(true);
+        label.text = title;
+        return label;
     }
 
     private void Update()
@@ -60,6 +85,12 @@ public sealed class GameMenu : MonoBehaviour
         if (Keyboard.current?.escapeKey.wasPressedThisFrame != true)
             return;
 
+        if (returnToCharacters != null)
+        {
+            CancelCharacterReturn();
+            return;
+        }
+
         if (IsOpen)
         {
             if (bindings != null && bindings.gameObject.activeSelf)
@@ -76,6 +107,13 @@ public sealed class GameMenu : MonoBehaviour
 
     private void ToggleCharacterEquipment(bool inventory)
     {
+        EnsureCharacterEquipment();
+        if (characterEquipment != null)
+            characterEquipment.Toggle(inventory);
+    }
+
+    private void EnsureCharacterEquipment()
+    {
         if (characterEquipment == null)
         {
             var canvas = menu != null ? menu.GetComponentInParent<Canvas>(true) : null;
@@ -87,11 +125,11 @@ public sealed class GameMenu : MonoBehaviour
             characterEquipment = CharacterEquipmentMenu.Create(canvas, transform, GetComponent<SwordEquipment>(),
                 skills != null ? skills.BasicAttackIcon : null, label != null ? label.font : null);
         }
-        characterEquipment.Toggle(inventory);
     }
 
     private void OpenBindings()
     {
+        CancelCharacterReturn();
         if (bindings == null)
         {
             var panel = new GameObject("Панель биндов", typeof(RectTransform), typeof(BindingsMenu));
@@ -101,6 +139,35 @@ public sealed class GameMenu : MonoBehaviour
         }
         menuContent.SetActive(false);
         bindings.Show();
+    }
+
+    private void BeginCharacterReturn()
+    {
+        if (returnToCharacters == null && IsOpen)
+            returnToCharacters = StartCoroutine(ReturnCountdown());
+    }
+
+    private IEnumerator ReturnCountdown()
+    {
+        for (int seconds = 3; seconds > 0; seconds--)
+        {
+            returnLabel.text = $"Возврат через {seconds}…";
+            yield return new WaitForSecondsRealtime(1f);
+        }
+        returnToCharacters = null;
+        Resume();
+        CharacterSession.ReturnToSelection();
+    }
+
+    private void CancelCharacterReturn()
+    {
+        if (returnToCharacters != null)
+        {
+            StopCoroutine(returnToCharacters);
+            returnToCharacters = null;
+        }
+        if (returnLabel != null)
+            returnLabel.text = "Выбрать персонажа";
     }
 
     private void CloseBindings()
@@ -172,6 +239,7 @@ public sealed class GameMenu : MonoBehaviour
             return;
 
         IsOpen = false;
+        CancelCharacterReturn();
         Time.timeScale = previousTimeScale;
         if (tempering != null)
             tempering.Hide();

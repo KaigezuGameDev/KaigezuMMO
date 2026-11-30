@@ -71,7 +71,25 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.characterPanel.gameObject.SetActive(false);
         menu.bagPanel.gameObject.SetActive(false);
         menuObject.SetActive(false);
+        if (CharacterSession.EnteredThroughSelection)
+            menu.EquipStartingArmor();
         return menu;
+    }
+
+    private void EquipStartingArmor()
+    {
+        foreach (var view in cells)
+        {
+            if (view.Cell.Type == Slot.Inventory || view.Cell.Type == Slot.Bag)
+                continue;
+            foreach (var inventoryCell in loadout.Inventory)
+            {
+                if (inventoryCell.Content?.Fits != view.Cell.Type)
+                    continue;
+                loadout.TryTransfer(inventoryCell, view.Cell);
+                break;
+            }
+        }
     }
 
     public void Toggle(bool inventory)
