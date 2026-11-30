@@ -13,8 +13,11 @@ public sealed class CubeMovement : MonoBehaviour
     [SerializeField, Min(0f)] private float mouseSensitivity = 0.2f;
     [SerializeField] private Animator characterAnimator;
     [SerializeField] private RectTransform staminaFill;
+    [SerializeField] private GameObject staminaLabel;
 
     private const float MaxSprintSeconds = 5f;
+    private const float StaminaDisplayDelay = 2f;
+    private const float StaminaFadeDuration = 0.6f;
     private const float DashStaminaCost = 0.5f;
     private const float DashDuration = 0.18f;
     private const float DashCooldown = 0.25f;
@@ -47,6 +50,9 @@ public sealed class CubeMovement : MonoBehaviour
     private CombatTarget targetDashTarget;
     private double targetDashEndsAt;
     private float stamina = MaxSprintSeconds;
+    private double staminaFadeEndsAt;
+    private CanvasGroup staminaTrackGroup;
+    private CanvasGroup staminaLabelGroup;
     private float facingYaw;
     private float cameraYaw;
     private float cameraPitch;
@@ -91,6 +97,8 @@ public sealed class CubeMovement : MonoBehaviour
         targetSelection = GetComponent<TargetSelection>();
         gameMenu = GetComponent<GameMenu>();
         box = GetComponent<BoxCollider>();
+        staminaTrackGroup = CreateStaminaGroup(staminaFill != null ? staminaFill.parent.gameObject : null);
+        staminaLabelGroup = CreateStaminaGroup(staminaLabel);
         facingYaw = transform.eulerAngles.y;
         if (orbitCamera != null)
         {
@@ -195,6 +203,9 @@ public sealed class CubeMovement : MonoBehaviour
         if (staminaFill != null)
             staminaFill.anchorMax = new Vector2(stamina / MaxSprintSeconds, 1f);
 
+        if (dashing || targetDashing || sprintEnabled)
+            staminaFadeEndsAt = now + Time.fixedDeltaTime + StaminaDisplayDelay + StaminaFadeDuration;
+
         if (characterAnimator != null)
         {
             float blendTime = dashing || targetDashing ? 0f : 0.08f;
@@ -204,6 +215,18 @@ public sealed class CubeMovement : MonoBehaviour
             characterAnimator.SetFloat(Sprint, sprintEnabled ? 1f : 0f);
             characterAnimator.SetBool(Dashing, dashing || targetDashing);
         }
+    }
+
+    private static CanvasGroup CreateStaminaGroup(GameObject element)
+    {
+        if (element == null)
+            return null;
+        var group = element.GetComponent<CanvasGroup>();
+        if (group == null)
+            group = element.AddComponent<CanvasGroup>();
+        group.alpha = 0f;
+        group.blocksRaycasts = false;
+        return group;
     }
 
     private Vector3 GetTargetDashVelocity()
@@ -286,6 +309,12 @@ public sealed class CubeMovement : MonoBehaviour
 
     private void LateUpdate()
     {
+        float staminaAlpha = Mathf.Clamp01((float)((staminaFadeEndsAt - Time.timeAsDouble) / StaminaFadeDuration));
+        if (staminaTrackGroup != null)
+            staminaTrackGroup.alpha = staminaAlpha;
+        if (staminaLabelGroup != null)
+            staminaLabelGroup.alpha = staminaAlpha;
+
         if (orbitCamera == null)
             return;
 

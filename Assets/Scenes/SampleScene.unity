@@ -3331,6 +3331,7 @@ MonoBehaviour:
   mouseSensitivity: 0.2
   characterAnimator: {fileID: 2783029758682920126}
   staminaFill: {fileID: 608178859}
+  staminaLabel: {fileID: 1397696312}
 --- !u!54 &1190196309
 Rigidbody:
   m_ObjectHideFlags: 0
