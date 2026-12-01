@@ -114,7 +114,12 @@ public sealed class CharacterSelectionMenu : MonoBehaviour
         foreach (EquipmentLoadout.Slot slot in Enum.GetValues(typeof(EquipmentLoadout.Slot)))
             preview.SetEquipped(slot, character.IsEquipped(slot));
         if (previewSword != null)
+        {
             previewSword.SetActive(character.IsEquipped(EquipmentLoadout.Slot.Weapon));
+            var weapon = character.equipment == null ? null : Array.Find(character.equipment,
+                item => item?.slot == EquipmentLoadout.Slot.Weapon && item.itemId == "berserker-greatsword");
+            TemperedBladeEffect.Apply(previewSword.transform, weapon?.state?.level ?? 0);
+        }
     }
 
     private void BuildSelection()

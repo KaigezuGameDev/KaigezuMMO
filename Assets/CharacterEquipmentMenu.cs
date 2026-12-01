@@ -77,7 +77,15 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     {
         string error = loadout.Temper(item, catalyst, save, Random.Range(0, ItemTempering.Complete), out instant);
         if (error == null)
+        {
             RefreshCells();
+            if (item == loadout.Weapon && sword != null && sword.SetTemperingLevel(item.Content.Level))
+            {
+                AppearanceChanged?.Invoke();
+                if (characterPanel.gameObject.activeInHierarchy)
+                    portrait.Rebuild(player);
+            }
+        }
         return error;
     }
 
@@ -538,7 +546,10 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     {
         HideTooltip();
         if (sword != null)
+        {
             sword.SetEquipped(loadout.Weapon.Content?.Id == loadout.Sword.Id);
+            sword.SetTemperingLevel(loadout.Weapon.Content?.Level ?? 0);
+        }
         if (armor != null)
             foreach (var view in cells)
                 armor.SetEquipped(view.Cell.Type, loadout.IsBerserkerArmorEquipped(view.Cell));

@@ -24,6 +24,8 @@ public sealed class SwordEquipment : MonoBehaviour
     public bool IsBusy => pendingState != 0;
     public bool IsDrawn => drawn;
 
+    public bool SetTemperingLevel(int level) => TemperedBladeEffect.Apply(sword, level);
+
     public void RestoreDrawn(bool value)
     {
         if (equipped && backMount != null)
