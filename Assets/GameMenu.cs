@@ -170,8 +170,12 @@ public sealed class GameMenu : MonoBehaviour
 
         if (!IsOpen && tempering != null && tempering.IsWithinReach && GameBindings.Pressed(GameBindings.Action.Interact))
         {
-            PauseGameplay();
-            tempering.Show();
+            EnsureCharacterEquipment();
+            if (characterEquipment != null)
+            {
+                PauseGameplay();
+                tempering.Show(characterEquipment, SaveCharacter);
+            }
             return;
         }
 

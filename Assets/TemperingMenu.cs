@@ -1,4 +1,7 @@
+using System;
+using System.Linq;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 public sealed class TemperingMenu : MonoBehaviour
@@ -18,6 +21,21 @@ public sealed class TemperingMenu : MonoBehaviour
     private GameObject anvil;
     private Renderer anvilRenderer;
     private Font font;
+    private CharacterEquipmentMenu equipmentMenu;
+    private Func<bool> save;
+    private EquipmentLoadout.Cell equipment;
+    private EquipmentLoadout.Cell catalyst;
+    private Image equipmentIcon;
+    private Image catalystIcon;
+    private Text equipmentName;
+    private Text catalystName;
+    private Text progress;
+    private Text feedback;
+    private RectTransform progressFill;
+    private Button temperButton;
+    private RectTransform tooltip;
+    private Text tooltipName;
+    private Text tooltipDetails;
 
     public bool IsVisible => overlay.activeSelf;
     public bool IsWithinReach => anvil != null && anvil.activeInHierarchy &&
@@ -38,14 +56,111 @@ public sealed class TemperingMenu : MonoBehaviour
         return view;
     }
 
-    public void Show()
+    public void Show(CharacterEquipmentMenu inventory, Func<bool> saveCharacter)
     {
+        equipmentMenu = inventory;
+        save = saveCharacter;
+        equipment = Candidates(true).FirstOrDefault();
+        SelectMatchingCatalyst();
+        feedback.text = "";
         transform.SetAsLastSibling();
         marker.gameObject.SetActive(false);
         overlay.SetActive(true);
+        Refresh();
     }
 
-    public void Hide() => overlay.SetActive(false);
+    public void Hide()
+    {
+        tooltip.gameObject.SetActive(false);
+        overlay.SetActive(false);
+    }
+
+    private EquipmentLoadout.Cell[] Candidates(bool gear) => equipmentMenu.TemperingCells()
+        .Where(cell => gear ? cell.Content?.CanTemper == true : cell.Content?.Fits == EquipmentLoadout.Slot.Catalyst).ToArray();
+
+    private void SelectMatchingCatalyst()
+    {
+        var choices = Candidates(false);
+        catalyst = choices.FirstOrDefault(cell => cell.Content.Grade == equipment?.Content?.Grade) ?? choices.FirstOrDefault();
+    }
+
+    private void Cycle(bool gear, int direction)
+    {
+        var choices = Candidates(gear);
+        if (choices.Length == 0)
+            return;
+        int index = Array.IndexOf(choices, gear ? equipment : catalyst);
+        if (gear)
+        {
+            equipment = choices[(index + direction + choices.Length) % choices.Length];
+            SelectMatchingCatalyst();
+        }
+        else
+            catalyst = choices[(index + direction + choices.Length) % choices.Length];
+        feedback.text = "";
+        Refresh();
+    }
+
+    private void Apply()
+    {
+        if (!IsWithinReach)
+            return;
+        var item = equipment?.Content;
+        int previousLevel = item?.Level ?? 0;
+        feedback.text = equipmentMenu.Temper(equipment, catalyst, save) ??
+            (item.Level > previousLevel ? $"Уровень закалки повышен до +{item.Level}." : "Катализатор использован.");
+        if (catalyst?.Content == null || item?.Level != previousLevel)
+            SelectMatchingCatalyst();
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        tooltip.gameObject.SetActive(false);
+        var item = equipment?.Content;
+        var reagent = catalyst?.Content;
+        UpdateIcon(equipmentIcon, item);
+        UpdateIcon(catalystIcon, reagent);
+        equipmentName.text = item == null ? "Нет снаряжения" : $"{item.Name}\n{equipmentMenu.TemperingLocation(equipment)}";
+        equipmentName.color = item?.QualityColor ?? Color.white;
+        catalystName.text = reagent == null ? "Нет катализаторов" : $"{reagent.Name} · {reagent.Count} шт.";
+        catalystName.color = reagent?.QualityColor ?? Color.white;
+        bool canLevel = item != null && item.Level < ItemTempering.MaxLevel;
+        int value = item == null ? 0 : canLevel ? item.Progress : ItemTempering.Complete;
+        progressFill.anchorMax = new Vector2((float)value / ItemTempering.Complete, 1f);
+        progress.text = canLevel
+            ? $"{ItemTempering.Percent(value)}   ·   +{ItemTempering.Percent(ItemTempering.Step(item.Grade))} за шаг"
+            : item == null ? "Прогресс закалки" : "Максимальный уровень +25";
+        temperButton.interactable = canLevel && reagent != null && reagent.Grade == item.Grade;
+        if (feedback.text.Length == 0 && canLevel && !temperButton.interactable)
+            feedback.text = $"Нужен катализатор качества «{item.Quality}».";
+    }
+
+    private static void UpdateIcon(Image image, EquipmentLoadout.Item item)
+    {
+        image.sprite = item?.Icon;
+        image.color = item == null ? Color.clear : Color.white;
+        image.transform.parent.parent.GetComponent<Image>().color = item?.QualityColor ?? FrameColor;
+    }
+
+    private void ShowTooltip(EquipmentLoadout.Item item, PointerEventData pointer)
+    {
+        if (item == null || !RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                canvasRect, pointer.position, pointer.enterEventCamera, out Vector2 position))
+            return;
+
+        tooltipName.text = item.Name;
+        tooltipName.color = item.QualityColor;
+        tooltipDetails.text = item.CanTemper
+            ? $"{item.Quality}  ·  Закалка {ItemTempering.Percent(item.Level == ItemTempering.MaxLevel ? ItemTempering.Complete : item.Progress)}"
+            : $"{item.Quality}  ·  {item.Count} шт.";
+        var half = tooltip.rect.size * .5f;
+        position += half + new Vector2(18, -8);
+        position.x = Mathf.Clamp(position.x, canvasRect.rect.xMin + half.x, canvasRect.rect.xMax - half.x);
+        position.y = Mathf.Clamp(position.y, canvasRect.rect.yMin + half.y, canvasRect.rect.yMax - half.y);
+        tooltip.position = canvasRect.TransformPoint(position);
+        tooltip.gameObject.SetActive(true);
+    }
 
     private void LateUpdate()
     {
@@ -87,26 +202,69 @@ public sealed class TemperingMenu : MonoBehaviour
         root.anchorMin = background.anchorMin = Vector2.zero;
         root.anchorMax = background.anchorMax = Vector2.one;
         root.offsetMin = root.offsetMax = background.offsetMin = background.offsetMax = Vector2.zero;
-        var panel = Box(background, "Закалка снаряжения", Vector2.zero, new Vector2(380, 348), PanelColor);
-        var header = Box(panel, "Шапка", new Vector2(0, 149), new Vector2(380, 50), HeaderColor);
+        var panel = Box(background, "Закалка снаряжения", Vector2.zero, new Vector2(460, 466), PanelColor);
+        var header = Box(panel, "Шапка", new Vector2(0, 208), new Vector2(460, 50), HeaderColor);
         Label(header, "Закалка снаряжения", Vector2.zero, new Vector2(310, 44), 22, Color.white).fontStyle = FontStyle.Bold;
-        var close = Box(header, "Закрыть", new Vector2(162, 0), new Vector2(31, 31), PanelColor);
+        var close = Box(header, "Закрыть", new Vector2(202, 0), new Vector2(31, 31), PanelColor);
         var button = close.gameObject.AddComponent<Button>();
         button.targetGraphic = close.GetComponent<Image>();
         button.navigation = new Navigation { mode = Navigation.Mode.None };
         button.onClick.AddListener(() => onClose());
         Label(close, "×", Vector2.zero, new Vector2(31, 31), 24, Color.white);
 
-        MakeSlot(panel, "Снаряжение", 65);
-        MakeSlot(panel, "Катализатор", -63);
+        equipmentIcon = MakeSlot(panel, "Снаряжение", 114, true);
+        equipmentName = Label(panel, "", new Vector2(0, 62), new Vector2(422, 40), 16, LabelColor);
+        catalystIcon = MakeSlot(panel, "Катализатор", -20, false);
+        catalystName = Label(panel, "", new Vector2(0, -59), new Vector2(414, 27), 16, LabelColor);
+        var track = Box(panel, "Прогресс закалки", new Vector2(0, -101), new Vector2(340, 32), FrameColor);
+        progressFill = Box(track, "Заполнение", Vector2.zero, Vector2.zero, new Color32(54, 113, 165, 255));
+        progressFill.anchorMin = Vector2.zero;
+        progressFill.anchorMax = Vector2.up;
+        progressFill.offsetMin = progressFill.offsetMax = Vector2.zero;
+        progress = Label(track, "", Vector2.zero, new Vector2(334, 32), 16, Color.white);
+        feedback = Label(panel, "", new Vector2(0, -142), new Vector2(425, 30), 15, LabelColor);
+        temperButton = MakeButton(panel, "Закалить", new Vector2(0, -192), new Vector2(236, 42), Apply);
+        tooltip = Box(background, "Подсказка предмета", Vector2.zero, new Vector2(318, 64), PanelColor);
+        tooltip.GetComponent<Image>().raycastTarget = false;
+        tooltipName = Label(tooltip, "", new Vector2(0, 12), new Vector2(294, 24), 16, Color.white);
+        tooltipName.fontStyle = FontStyle.Bold;
+        tooltipName.alignment = TextAnchor.MiddleLeft;
+        tooltipDetails = Label(tooltip, "", new Vector2(0, -11), new Vector2(294, 22), 14, LabelColor);
+        tooltipDetails.alignment = TextAnchor.MiddleLeft;
+        tooltip.gameObject.SetActive(false);
         overlay.SetActive(false);
     }
 
-    private void MakeSlot(RectTransform panel, string name, float y)
+    private Image MakeSlot(RectTransform panel, string name, float y, bool gear)
     {
+        Label(panel, name, new Vector2(0, y + 46), new Vector2(200, 26), 16, LabelColor);
         var border = Box(panel, name, new Vector2(0, y), new Vector2(56, 56), FrameColor);
-        Box(border, "Пустой слот", Vector2.zero, new Vector2(52, 52), HeaderColor);
-        Label(panel, name, new Vector2(0, y - 45), new Vector2(200, 28), 16, LabelColor);
+        var slot = Box(border, "Слот", Vector2.zero, new Vector2(52, 52), HeaderColor);
+        var icon = Box(slot, "Иконка", Vector2.zero, new Vector2(44, 44), Color.clear).GetComponent<Image>();
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        slot.GetComponent<Image>().raycastTarget = false;
+        var events = border.gameObject.AddComponent<EventTrigger>();
+        var enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enter.callback.AddListener(data => ShowTooltip((gear ? equipment : catalyst)?.Content, (PointerEventData)data));
+        events.triggers.Add(enter);
+        var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(_ => tooltip.gameObject.SetActive(false));
+        events.triggers.Add(exit);
+        MakeButton(panel, "‹", new Vector2(-60, y), new Vector2(40, 40), () => Cycle(gear, -1));
+        MakeButton(panel, "›", new Vector2(60, y), new Vector2(40, 40), () => Cycle(gear, 1));
+        return icon;
+    }
+
+    private Button MakeButton(RectTransform parent, string name, Vector2 position, Vector2 size, Action click)
+    {
+        var rect = Box(parent, name, position, size, HeaderColor);
+        var button = rect.gameObject.AddComponent<Button>();
+        button.targetGraphic = rect.GetComponent<Image>();
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.onClick.AddListener(() => click());
+        Label(rect, name, Vector2.zero, size, 19, Color.white);
+        return button;
     }
 
     private Text Label(RectTransform parent, string value, Vector2 position, Vector2 size, int fontSize, Color color)

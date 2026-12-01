@@ -4,29 +4,48 @@ using UnityEngine;
 
 public sealed class EquipmentLoadout
 {
-    public enum Slot { Helmet, Gloves, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag, Inventory }
+    public enum Slot { Helmet, Gloves, Chest, Belt, Legs, Boots, Necklace, Earring, Ring, Bracers, Weapon, Bag, Inventory, Catalyst }
     public const int MaxCapacity = 24;
 
     public sealed class Item
     {
-        public string Name { get; }
+        public string BaseName { get; }
+        public string Name => Level > 0 ? $"{BaseName} +{Level}" : BaseName;
         public string Id { get; }
-        public string Quality { get; }
-        public Color QualityColor { get; }
+        private readonly ItemQuality baseQuality;
+        public ItemQuality Grade => CanTemper ? ItemTempering.Quality(Level) : baseQuality;
+        public string Quality => ItemTempering.Name(Grade);
+        public Color QualityColor => ItemTempering.Color(Grade);
         public Sprite Icon { get; }
         public Slot Fits { get; }
         public int Capacity { get; }
+        public bool CanTemper => Fits is Slot.Helmet or Slot.Chest or Slot.Belt or Slot.Gloves or Slot.Legs or Slot.Weapon or Slot.Boots;
+        public int Level { get; internal set; }
+        public int Progress { get; internal set; }
+        public int Count { get; internal set; } = 1;
 
-        public Item(string id, string name, string quality, Color qualityColor, Sprite icon, Slot fits, int capacity = 0)
+        public Item(string id, string name, ItemQuality quality, Sprite icon, Slot fits, int capacity = 0)
         {
             Id = id;
-            Name = name;
-            Quality = quality;
-            QualityColor = qualityColor;
+            BaseName = name;
+            baseQuality = quality;
             Icon = icon;
             Fits = fits;
             Capacity = capacity;
         }
+
+        public Item Create(CharacterSave.ItemState state = null)
+        {
+            var item = new Item(Id, BaseName, baseQuality, Icon, Fits, Capacity);
+            if (state == null)
+                return item;
+            item.Level = CanTemper ? Mathf.Clamp(state.level, 0, ItemTempering.MaxLevel) : 0;
+            item.Progress = CanTemper && item.Level < ItemTempering.MaxLevel ? Mathf.Clamp(state.progress, 0, ItemTempering.Complete - 1) : 0;
+            item.Count = Fits == Slot.Catalyst ? Mathf.Max(1, state.count) : 1;
+            return item;
+        }
+
+        public CharacterSave.ItemState Capture() => new() { level = Level, progress = Progress, count = Count };
     }
 
     public sealed class Cell
@@ -49,18 +68,17 @@ public sealed class EquipmentLoadout
     public Item Sword { get; }
     public event Action Changed;
 
-    public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon, bool includeBerserkerArmor = false)
+    public EquipmentLoadout(Sprite swordIcon, Sprite bagIcon, bool includeBerserkerArmor = false, Sprite catalystIcon = null)
     {
-        Sword = Register(new Item("berserker-greatsword", "Двуручный меч яростного берсерка", "Добротный",
-            new Color32(119, 220, 129, 255), swordIcon, Slot.Weapon));
-        Weapon.Content = Sword;
+        Sword = Register(new Item("berserker-greatsword", "Двуручный меч яростного берсерка", ItemQuality.Fine, swordIcon, Slot.Weapon));
+        Weapon.Content = Sword.Create();
         for (int i = 0; i < inventory.Length; i++)
             inventory[i] = new Cell(Slot.Inventory);
-        standardBag = Register(new Item("standard-bag", "Стандартная сумка", "Добротный",
-            new Color32(119, 220, 129, 255), bagIcon, Slot.Bag, 16));
-        EquippedBag.Content = standardBag;
-        inventory[0].Content = Register(new Item("large-bag", "Вместительная сумка", "Необычное",
-            new Color32(105, 170, 255, 255), bagIcon, Slot.Bag, MaxCapacity));
+        standardBag = Register(new Item("standard-bag", "Стандартная сумка", ItemQuality.Fine, bagIcon, Slot.Bag, 16));
+        EquippedBag.Content = standardBag.Create();
+        inventory[0].Content = Register(new Item("large-bag", "Вместительная сумка", ItemQuality.Uncommon, bagIcon, Slot.Bag, MaxCapacity)).Create();
+        foreach (ItemQuality quality in Enum.GetValues(typeof(ItemQuality)))
+            Register(new Item("catalyst-" + (int)quality, ItemTempering.CatalystName(quality), quality, catalystIcon, Slot.Catalyst));
 
         if (includeBerserkerArmor)
         {
@@ -74,15 +92,15 @@ public sealed class EquipmentLoadout
     }
 
     public bool IsBerserkerArmorEquipped(Cell cell) =>
-        berserkerArmor.TryGetValue(cell.Type, out Item item) && cell.Content == item;
+        berserkerArmor.TryGetValue(cell.Type, out Item item) && cell.Content?.Id == item.Id;
 
     private void AddArmor(Slot slot, string name)
     {
         Sprite icon = Resources.Load<Sprite>("EquipmentSlotIcons/" + slot);
         var item = Register(new Item("berserker-" + slot.ToString().ToLowerInvariant(),
-            name + " яростного берсерка", "Добротный", new Color32(119, 220, 129, 255), icon, slot));
+            name + " яростного берсерка", ItemQuality.Fine, icon, slot));
         berserkerArmor.Add(slot, item);
-        FirstFreeCell().Content = item;
+        FirstFreeCell().Content = item.Create();
     }
 
     private Item Register(Item item)
@@ -98,7 +116,9 @@ public sealed class EquipmentLoadout
         Item match = FindItem(name);
         foreach (var item in catalog.Values)
         {
-            if (string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(item.BaseName, name, StringComparison.OrdinalIgnoreCase) ||
+                (item.Fits == Slot.Catalyst && string.Equals(name, $"Катализатор ({item.Quality})", StringComparison.OrdinalIgnoreCase)) ||
+                (item.Fits == Slot.Catalyst && item.Grade == ItemQuality.Fine && string.Equals(name, "Катализатор", StringComparison.OrdinalIgnoreCase)))
             {
                 match = item;
                 break;
@@ -106,6 +126,20 @@ public sealed class EquipmentLoadout
         }
         if (match == null)
             return "Предмет не найден.";
+        if (match.Fits == Slot.Catalyst && count > 0)
+        {
+            int stackIndex = Array.FindIndex(inventory, 0, Capacity, cell => cell.Content?.Id == match.Id);
+            Cell destination = stackIndex >= 0 ? inventory[stackIndex] : FirstFreeCell();
+            if (destination == null)
+                return "Сумка заполнена.";
+            long total = (long)(destination.Content?.Count ?? 0) + count;
+            if (total > int.MaxValue)
+                return "Слишком много катализаторов.";
+            destination.Content ??= match.Create();
+            destination.Content.Count = (int)total;
+            Changed?.Invoke();
+            return null;
+        }
         int free = 0;
         for (int i = 0; i < Capacity; i++)
             if (inventory[i].Content == null)
@@ -113,16 +147,49 @@ public sealed class EquipmentLoadout
         if (count < 1 || count > free)
             return $"Свободных ячеек в сумке: {free}.";
         for (int i = 0; i < count; i++)
-            FirstFreeCell().Content = match;
+            FirstFreeCell().Content = match.Create();
         Changed?.Invoke();
         return null;
     }
 
-    public void RestoreInventory(string[] items)
+    public void RestoreInventory(string[] items, CharacterSave.ItemState[] states)
     {
-        EquippedBag.Content ??= standardBag;
+        EquippedBag.Content ??= standardBag.Create();
         for (int i = 0; i < inventory.Length; i++)
-            inventory[i].Content = i < items.Length ? FindItem(items[i]) : null;
+            inventory[i].Content = i < items.Length
+                ? FindItem(items[i])?.Create(states != null && i < states.Length ? states[i] : null)
+                : null;
+    }
+
+    public string Temper(Cell equipment, Cell catalyst, Func<bool> save)
+    {
+        Item item = equipment?.Content;
+        Item reagent = catalyst?.Content;
+        if (item == null || !item.CanTemper || !IsAvailable(equipment))
+            return "Выбери снаряжение.";
+        if (item.Level >= ItemTempering.MaxLevel)
+            return "Достигнут максимальный уровень +25.";
+        if (reagent?.Fits != Slot.Catalyst || !IsAvailable(catalyst) || reagent.Grade != item.Grade)
+            return $"Нужен катализатор качества «{item.Quality}».";
+        int level = item.Level;
+        int progress = item.Progress;
+        item.Progress += ItemTempering.Step(item.Grade);
+        if (item.Progress >= ItemTempering.Complete)
+        {
+            item.Level++;
+            item.Progress = 0;
+        }
+        if (--reagent.Count == 0)
+            catalyst.Content = null;
+        if (!save())
+        {
+            item.Level = level;
+            item.Progress = progress;
+            catalyst.Content = reagent;
+            reagent.Count++;
+            return "Сохранить закалку не удалось.";
+        }
+        return null;
     }
 
     public Cell FirstFreeCell()

@@ -29,6 +29,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         public EquipmentLoadout.Cell Cell;
         public Image Border;
         public Image Icon;
+        public Text Badge;
         public Sprite SlotIcon;
         public int InventoryIndex = -1;
     }
@@ -53,6 +54,21 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     public event System.Action AppearanceChanged;
 
     public string GrantItem(string name, int count) => loadout.GrantItem(name, count);
+
+    public IEnumerable<EquipmentLoadout.Cell> TemperingCells() =>
+        EquipmentCells().Concat(loadout.Inventory.Take(loadout.Capacity));
+
+    public string TemperingLocation(EquipmentLoadout.Cell cell) => cell.Type == Slot.Inventory
+        ? $"Сумка · ячейка {cells.Find(view => view.Cell == cell).InventoryIndex + 1}"
+        : "Надето";
+
+    public string Temper(EquipmentLoadout.Cell item, EquipmentLoadout.Cell catalyst, System.Func<bool> save)
+    {
+        string error = loadout.Temper(item, catalyst, save);
+        if (error == null)
+            RefreshCells();
+        return error;
+    }
 
     public bool TryZoomPortrait(Vector2 pointer, float scroll)
     {
@@ -80,7 +96,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         var itemIcon = Resources.Load<Sprite>("EquipmentItems/BerserkerGreatsword");
         menu.loadout = new EquipmentLoadout(itemIcon != null ? itemIcon : icon,
-            Resources.Load<Sprite>("EquipmentSlotGlyphs/Bag"), menu.armor != null);
+            Resources.Load<Sprite>("EquipmentSlotGlyphs/Bag"), menu.armor != null, ItemTempering.CatalystIcon());
         menu.loadout.Changed += menu.OnLoadoutChanged;
         menu.Build();
         menu.characterPanel.gameObject.SetActive(false);
@@ -102,10 +118,12 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     public void Capture(CharacterSave character)
     {
         character.inventory = loadout.Inventory.Select(cell => cell.Content?.Id ?? "").ToArray();
+        character.inventoryStates = loadout.Inventory.Select(cell => cell.Content?.Capture()).ToArray();
         character.equipment = EquipmentCells().Select(cell => new CharacterSave.EquippedItem
         {
             slot = cell.Type,
-            itemId = cell.Content?.Id ?? ""
+            itemId = cell.Content?.Id ?? "",
+            state = cell.Content?.Capture()
         }).ToArray();
     }
 
@@ -117,11 +135,11 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             using var saved = entries[group.Key].GetEnumerator();
             foreach (var cell in group)
             {
-                var item = saved.MoveNext() ? loadout.FindItem(saved.Current.itemId) : null;
+                var item = saved.MoveNext() ? loadout.FindItem(saved.Current.itemId)?.Create(saved.Current.state) : null;
                 cell.Content = cell.Accepts(item) ? item : null;
             }
         }
-        loadout.RestoreInventory(character.inventory);
+        loadout.RestoreInventory(character.inventory, character.inventoryStates);
     }
 
     private void EquipStartingArmor()
@@ -256,6 +274,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         var icon = Box(inner, "Иконка", Vector2.zero, new Vector2(39, 39), Color.white).GetComponent<Image>();
         icon.preserveAspect = true;
         icon.raycastTarget = false;
+        var badge = MakeText(outer, "", new Vector2(0, 14), 44, 18, 14, TextAnchor.MiddleRight, Color.white, true);
+        var outline = badge.gameObject.AddComponent<Outline>();
+        outline.effectColor = Color.black;
         if (index < 0)
             MakeText(panel, label, new Vector2(x, y - 33), 140, 18, 13, TextAnchor.MiddleCenter, Muted);
         cells.Add(new CellView
@@ -263,6 +284,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             Cell = cell,
             Border = outer.GetComponent<Image>(),
             Icon = icon,
+            Badge = badge,
             SlotIcon = index < 0 ? Resources.Load<Sprite>("EquipmentSlotGlyphs/" + cell.Type) : null,
             InventoryIndex = index
         });
@@ -393,6 +415,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             view.Icon.sprite = item?.Icon ?? view.SlotIcon;
             view.Icon.enabled = view.Icon.sprite != null;
             view.Icon.color = item != null ? Color.white : new Color(0.58f, 0.65f, 0.76f, 0.55f);
+            view.Badge.text = item == null ? "" : item.Fits == Slot.Catalyst
+                ? (item.Count > 999 ? "999+" : item.Count.ToString())
+                : item.Level > 0 ? $"+{item.Level}" : "";
             view.Border.color = item?.QualityColor ?? Frame;
         }
     }
@@ -401,7 +426,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     {
         HideTooltip();
         if (sword != null)
-            sword.SetEquipped(loadout.Weapon.Content == loadout.Sword);
+            sword.SetEquipped(loadout.Weapon.Content?.Id == loadout.Sword.Id);
         if (armor != null)
             foreach (var view in cells)
                 armor.SetEquipped(view.Cell.Type, loadout.IsBerserkerArmorEquipped(view.Cell));

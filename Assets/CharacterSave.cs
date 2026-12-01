@@ -23,6 +23,7 @@ public sealed class CharacterSave
     public Vector3 position;
     public Quaternion rotation = Quaternion.identity;
     public string[] inventory;
+    public ItemState[] inventoryStates;
     public EquippedItem[] equipment;
     public SkillBarSlot.Skill[] skillBar;
     public bool swordDrawn;
@@ -50,6 +51,15 @@ public sealed class CharacterSave
     {
         public EquipmentLoadout.Slot slot;
         public string itemId;
+        public ItemState state;
+    }
+
+    [Serializable]
+    public sealed class ItemState
+    {
+        public int level;
+        public int progress;
+        public int count = 1;
     }
 
     public bool IsEquipped(EquipmentLoadout.Slot slot)
