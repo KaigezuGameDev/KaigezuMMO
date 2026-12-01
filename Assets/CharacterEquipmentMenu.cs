@@ -262,6 +262,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         tooltip = Box(layout, "Подсказка предмета", Vector2.zero, new Vector2(338, 86), new Color32(16, 23, 36, 250));
         tooltip.GetComponent<Image>().raycastTarget = false;
         tooltipName = MakeText(tooltip, "", new Vector2(0, 20), 310, 24, 17, TextAnchor.MiddleLeft, Color.white, true);
+        tooltipName.resizeTextForBestFit = true;
+        tooltipName.resizeTextMinSize = 12;
+        tooltipName.resizeTextMaxSize = tooltipName.fontSize;
         tooltipQuality = MakeText(tooltip, "", new Vector2(0, -9), 310, 39, 15, TextAnchor.MiddleLeft, Muted);
         tooltipTemperingTrack = Box(tooltip, "Прогресс закалки", new Vector2(0, -32), new Vector2(310, 23), Frame);
         tooltipTemperingTrack.GetComponent<Image>().raycastTarget = false;

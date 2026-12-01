@@ -394,6 +394,9 @@ public sealed class TemperingMenu : MonoBehaviour
         tooltip = Box(background, "Подсказка предмета", Vector2.zero, new Vector2(318, 64), PanelColor);
         tooltip.GetComponent<Image>().raycastTarget = false;
         tooltipName = Label(tooltip, "", new Vector2(0, 12), new Vector2(294, 24), 16, Color.white);
+        tooltipName.resizeTextForBestFit = true;
+        tooltipName.resizeTextMinSize = 12;
+        tooltipName.resizeTextMaxSize = tooltipName.fontSize;
         tooltipName.fontStyle = FontStyle.Bold;
         tooltipName.alignment = TextAnchor.MiddleLeft;
         tooltipDetails = Label(tooltip, "", new Vector2(0, -11), new Vector2(294, 22), 14, LabelColor);
