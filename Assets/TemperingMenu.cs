@@ -7,6 +7,7 @@ using UnityEngine.UI;
 public sealed class TemperingMenu : MonoBehaviour
 {
     private const float Range = 2.5f;
+    private const float AttemptInterval = 1f;
     private static readonly Color32 PanelColor = new(24, 31, 45, 255);
     private static readonly Color32 HeaderColor = new(32, 45, 65, 255);
     private static readonly Color32 FrameColor = new(66, 83, 108, 255);
@@ -30,12 +31,23 @@ public sealed class TemperingMenu : MonoBehaviour
     private Text equipmentName;
     private Text catalystName;
     private Text progress;
+    private Text instantChance;
     private Text feedback;
     private RectTransform progressFill;
     private Button temperButton;
+    private Button batchButton;
+    private double nextAttemptAt;
     private RectTransform tooltip;
     private Text tooltipName;
     private Text tooltipDetails;
+    private RectTransform tooltipTrack;
+    private RectTransform tooltipFill;
+    private Text tooltipProgress;
+    private CanvasGroup notice;
+    private GameObject controls;
+    private Image noticeIcon;
+    private Text noticeText;
+    private double noticeStartedAt;
 
     public bool IsVisible => overlay.activeSelf;
     public bool IsWithinReach => anvil != null && anvil.activeInHierarchy &&
@@ -66,6 +78,7 @@ public sealed class TemperingMenu : MonoBehaviour
         transform.SetAsLastSibling();
         marker.gameObject.SetActive(false);
         overlay.SetActive(true);
+        CloseResult();
         Refresh();
     }
 
@@ -101,16 +114,45 @@ public sealed class TemperingMenu : MonoBehaviour
         Refresh();
     }
 
-    private void Apply()
+    private bool CanTemperSelected =>
+        equipment?.Content is { CanTemper: true } item && item.Level < ItemTempering.MaxLevel &&
+        catalyst?.Content is { Fits: EquipmentLoadout.Slot.Catalyst } reagent && reagent.Grade == item.Grade;
+
+    private void StartAttempts(int count)
     {
-        if (!IsWithinReach)
+        if (!IsVisible || !IsWithinReach || !CanTemperSelected ||
+            notice.gameObject.activeSelf ||
+            Time.unscaledTimeAsDouble < nextAttemptAt)
             return;
-        var item = equipment?.Content;
-        int previousLevel = item?.Level ?? 0;
-        feedback.text = equipmentMenu.Temper(equipment, catalyst, save) ??
-            (item.Level > previousLevel ? $"Уровень закалки повышен до +{item.Level}." : "Катализатор использован.");
-        if (catalyst?.Content == null || item?.Level != previousLevel)
-            SelectMatchingCatalyst();
+        nextAttemptAt = Time.unscaledTimeAsDouble + AttemptInterval;
+        var item = equipment.Content;
+        int initialLevel = item.Level;
+        int completed = 0;
+        string error = null;
+        for (int attempt = 1; attempt <= count && CanTemperSelected; attempt++)
+        {
+            int previousLevel = item.Level;
+            string previousName = item.Name;
+            error = equipmentMenu.Temper(equipment, catalyst, save, out bool instant);
+            if (error != null)
+                break;
+
+            completed++;
+            if (instant)
+            {
+                string text = $"Предмет «{previousName}» мгновенно улучшен до +{item.Level}!";
+                if (count > 1)
+                    text += $"\nПопытка {attempt} из {count}";
+                SelectMatchingCatalyst();
+                ShowResult(item, text);
+                break;
+            }
+            if (catalyst?.Content == null || item.Level != previousLevel)
+                SelectMatchingCatalyst();
+        }
+        feedback.text = error ?? (count == 1
+            ? item.Level > initialLevel ? $"Уровень закалки повышен до +{item.Level}." : "Катализатор использован."
+            : $"Выполнено попыток: {completed} из {count}  ·  Закалка +{item.Level}");
         Refresh();
     }
 
@@ -131,9 +173,18 @@ public sealed class TemperingMenu : MonoBehaviour
         progress.text = canLevel
             ? $"{ItemTempering.Percent(value)}   ·   +{ItemTempering.Percent(ItemTempering.Step(item.Grade))} за шаг"
             : item == null ? "Прогресс закалки" : "Максимальный уровень +25";
-        temperButton.interactable = canLevel && reagent != null && reagent.Grade == item.Grade;
-        if (feedback.text.Length == 0 && canLevel && !temperButton.interactable)
+        instantChance.text = canLevel
+            ? $"Шанс мгновенной закалки: {ItemTempering.Percent(ItemTempering.InstantChance(item.Grade))}"
+            : "";
+        UpdateButtons();
+        if (feedback.text.Length == 0 && canLevel && !CanTemperSelected)
             feedback.text = $"Нужен катализатор качества «{item.Quality}».";
+    }
+
+    private void UpdateButtons()
+    {
+        bool ready = Time.unscaledTimeAsDouble >= nextAttemptAt && CanTemperSelected && IsWithinReach;
+        temperButton.interactable = batchButton.interactable = ready;
     }
 
     private static void UpdateIcon(Image image, EquipmentLoadout.Item item)
@@ -151,9 +202,19 @@ public sealed class TemperingMenu : MonoBehaviour
 
         tooltipName.text = item.Name;
         tooltipName.color = item.QualityColor;
-        tooltipDetails.text = item.CanTemper
-            ? $"{item.Quality}  ·  Закалка {ItemTempering.Percent(item.Level == ItemTempering.MaxLevel ? ItemTempering.Complete : item.Progress)}"
-            : $"{item.Quality}  ·  {item.Count} шт.";
+        tooltip.sizeDelta = new Vector2(318, item.CanTemper ? 90 : 64);
+        tooltipName.rectTransform.anchoredPosition = new Vector2(0, item.CanTemper ? 25 : 12);
+        tooltipDetails.rectTransform.anchoredPosition = new Vector2(0, item.CanTemper ? 3 : -11);
+        tooltipDetails.text = item.CanTemper ? item.Quality : $"{item.Quality}  ·  {item.Count} шт.";
+        tooltipTrack.gameObject.SetActive(item.CanTemper);
+        if (item.CanTemper)
+        {
+            int amount = item.Level == ItemTempering.MaxLevel ? ItemTempering.Complete : item.Progress;
+            tooltipFill.anchorMax = new Vector2((float)amount / ItemTempering.Complete, 1f);
+            tooltipFill.offsetMax = Vector2.zero;
+            tooltipFill.GetComponent<Image>().color = Color.Lerp(item.QualityColor, Color.black, .35f);
+            tooltipProgress.text = $"Закалка  {ItemTempering.Percent(amount)}";
+        }
         var half = tooltip.rect.size * .5f;
         position += half + new Vector2(18, -8);
         position.x = Mathf.Clamp(position.x, canvasRect.rect.xMin + half.x, canvasRect.rect.xMax - half.x);
@@ -165,6 +226,37 @@ public sealed class TemperingMenu : MonoBehaviour
     private void LateUpdate()
     {
         marker.gameObject.SetActive(UpdateMarker());
+        if (IsVisible)
+            UpdateButtons();
+        UpdateNotice();
+    }
+
+    private void UpdateNotice()
+    {
+        if (!notice.gameObject.activeInHierarchy)
+            return;
+        float elapsed = (float)(Time.unscaledTimeAsDouble - noticeStartedAt);
+        notice.alpha = Mathf.Clamp01(elapsed / .18f);
+        float pop = Mathf.Clamp01(elapsed / .28f);
+        noticeIcon.rectTransform.localScale = Vector3.one * Mathf.Lerp(.65f, 1f, 1f - (1f - pop) * (1f - pop));
+    }
+
+    private void ShowResult(EquipmentLoadout.Item item, string text)
+    {
+        controls.SetActive(false);
+        noticeIcon.sprite = item.Icon;
+        noticeIcon.enabled = item.Icon != null;
+        noticeText.color = item.QualityColor;
+        noticeText.text = text;
+        noticeStartedAt = Time.unscaledTimeAsDouble;
+        notice.alpha = 0f;
+        notice.gameObject.SetActive(true);
+    }
+
+    private void CloseResult()
+    {
+        notice.gameObject.SetActive(false);
+        controls.SetActive(true);
     }
 
     private bool UpdateMarker()
@@ -212,6 +304,10 @@ public sealed class TemperingMenu : MonoBehaviour
         button.onClick.AddListener(() => onClose());
         Label(close, "×", Vector2.zero, new Vector2(31, 31), 24, Color.white);
 
+        var window = panel;
+        panel = Box(window, "Управление закалкой", Vector2.zero, new Vector2(460, 466), Color.clear);
+        panel.GetComponent<Image>().raycastTarget = false;
+        controls = panel.gameObject;
         equipmentIcon = MakeSlot(panel, "Снаряжение", 114, true);
         equipmentName = Label(panel, "", new Vector2(0, 62), new Vector2(422, 40), 16, LabelColor);
         catalystIcon = MakeSlot(panel, "Катализатор", -20, false);
@@ -222,8 +318,13 @@ public sealed class TemperingMenu : MonoBehaviour
         progressFill.anchorMax = Vector2.up;
         progressFill.offsetMin = progressFill.offsetMax = Vector2.zero;
         progress = Label(track, "", Vector2.zero, new Vector2(334, 32), 16, Color.white);
-        feedback = Label(panel, "", new Vector2(0, -142), new Vector2(425, 30), 15, LabelColor);
-        temperButton = MakeButton(panel, "Закалить", new Vector2(0, -192), new Vector2(236, 42), Apply);
+        instantChance = Label(panel, "", new Vector2(0, -130), new Vector2(425, 22), 15, LabelColor);
+        feedback = Label(panel, "", new Vector2(0, -153), new Vector2(425, 22), 15, LabelColor);
+        temperButton = MakeButton(panel, "Закалить", new Vector2(-88, -192), new Vector2(166, 42), () => StartAttempts(1));
+        batchButton = MakeButton(panel, "Закалить ×10", new Vector2(88, -192), new Vector2(166, 42), () => StartAttempts(10));
+        var instantColors = temperButton.colors;
+        instantColors.fadeDuration = 0;
+        temperButton.colors = batchButton.colors = instantColors;
         tooltip = Box(background, "Подсказка предмета", Vector2.zero, new Vector2(318, 64), PanelColor);
         tooltip.GetComponent<Image>().raycastTarget = false;
         tooltipName = Label(tooltip, "", new Vector2(0, 12), new Vector2(294, 24), 16, Color.white);
@@ -231,7 +332,23 @@ public sealed class TemperingMenu : MonoBehaviour
         tooltipName.alignment = TextAnchor.MiddleLeft;
         tooltipDetails = Label(tooltip, "", new Vector2(0, -11), new Vector2(294, 22), 14, LabelColor);
         tooltipDetails.alignment = TextAnchor.MiddleLeft;
+        tooltipTrack = Box(tooltip, "Прогресс закалки", new Vector2(0, -24), new Vector2(294, 22), FrameColor);
+        tooltipTrack.GetComponent<Image>().raycastTarget = false;
+        tooltipFill = Box(tooltipTrack, "Заполнение", Vector2.zero, Vector2.zero, Color.white);
+        tooltipFill.anchorMin = Vector2.zero;
+        tooltipFill.offsetMin = tooltipFill.offsetMax = Vector2.zero;
+        tooltipFill.GetComponent<Image>().raycastTarget = false;
+        tooltipProgress = Label(tooltipTrack, "", Vector2.zero, new Vector2(294, 22), 14, Color.white);
         tooltip.gameObject.SetActive(false);
+        var noticePanel = Box(window, "Результат закалки", new Vector2(0, -25), new Vector2(460, 416), PanelColor);
+        notice = noticePanel.gameObject.AddComponent<CanvasGroup>();
+        Label(noticePanel, "Мгновенная закалка", new Vector2(0, 153), new Vector2(390, 40), 26, Color.white).fontStyle = FontStyle.Bold;
+        noticeIcon = Box(noticePanel, "Предмет", new Vector2(0, 54), new Vector2(106, 106), Color.white).GetComponent<Image>();
+        noticeIcon.preserveAspect = true;
+        noticeText = Label(noticePanel, "", new Vector2(0, -64), new Vector2(400, 100), 20, Color.white);
+        noticeText.fontStyle = FontStyle.Bold;
+        MakeButton(noticePanel, "Продолжить", new Vector2(0, -166), new Vector2(218, 42), CloseResult);
+        noticePanel.gameObject.SetActive(false);
         overlay.SetActive(false);
     }
 

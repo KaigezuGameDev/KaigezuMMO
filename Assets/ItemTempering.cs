@@ -13,12 +13,14 @@ public static class ItemTempering
         new(181, 133, 255, 255), new(255, 164, 64, 255)
     };
     private static readonly int[] Steps = { 1000, 500, 200, 100, 25 };
+    private static readonly int[] InstantChances = { 500, 200, 100, 50, 25 };
     private static Sprite catalystIcon;
 
     public static ItemQuality Quality(int level) => (ItemQuality)Mathf.Clamp((level - 1) / 5, 0, 4);
     public static string Name(ItemQuality quality) => Names[(int)quality];
     public static Color Color(ItemQuality quality) => Colors[(int)quality];
     public static int Step(ItemQuality quality) => Steps[(int)quality];
+    public static int InstantChance(ItemQuality quality) => InstantChances[(int)quality];
     public static string Percent(int progress) => (progress / 100m).ToString("0.##", System.Globalization.CultureInfo.GetCultureInfo("ru-RU")) + "%";
 
     private static readonly string[] CatalystNames =

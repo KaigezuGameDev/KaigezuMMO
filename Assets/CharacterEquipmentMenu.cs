@@ -45,6 +45,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private RectTransform tooltip;
     private Text tooltipName;
     private Text tooltipQuality;
+    private RectTransform tooltipTemperingTrack;
+    private RectTransform tooltipTemperingFill;
+    private Text tooltipTemperingText;
     private RectTransform ghost;
     private EquipmentLoadout.Cell source;
     private RectTransform characterPanel;
@@ -62,9 +65,9 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         ? $"Сумка · ячейка {cells.Find(view => view.Cell == cell).InventoryIndex + 1}"
         : "Надето";
 
-    public string Temper(EquipmentLoadout.Cell item, EquipmentLoadout.Cell catalyst, System.Func<bool> save)
+    public string Temper(EquipmentLoadout.Cell item, EquipmentLoadout.Cell catalyst, System.Func<bool> save, out bool instant)
     {
-        string error = loadout.Temper(item, catalyst, save);
+        string error = loadout.Temper(item, catalyst, save, Random.Range(0, ItemTempering.Complete), out instant);
         if (error == null)
             RefreshCells();
         return error;
@@ -241,6 +244,13 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         tooltip.GetComponent<Image>().raycastTarget = false;
         tooltipName = MakeText(tooltip, "", new Vector2(0, 20), 310, 24, 17, TextAnchor.MiddleLeft, Color.white, true);
         tooltipQuality = MakeText(tooltip, "", new Vector2(0, -9), 310, 39, 15, TextAnchor.MiddleLeft, Muted);
+        tooltipTemperingTrack = Box(tooltip, "Прогресс закалки", new Vector2(0, -32), new Vector2(310, 23), Frame);
+        tooltipTemperingTrack.GetComponent<Image>().raycastTarget = false;
+        tooltipTemperingFill = Box(tooltipTemperingTrack, "Заполнение", Vector2.zero, Vector2.zero, Color.white);
+        tooltipTemperingFill.anchorMin = Vector2.zero;
+        tooltipTemperingFill.offsetMin = tooltipTemperingFill.offsetMax = Vector2.zero;
+        tooltipTemperingFill.GetComponent<Image>().raycastTarget = false;
+        tooltipTemperingText = MakeText(tooltipTemperingTrack, "", Vector2.zero, 304, 23, 14, TextAnchor.MiddleCenter, Color.white, true);
         tooltip.gameObject.SetActive(false);
     }
 
@@ -344,6 +354,18 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         tooltipName.text = item.Name;
         tooltipName.color = item.QualityColor;
         tooltipQuality.text = item.Capacity > 0 ? $"{item.Quality}\nЯчеек: {item.Capacity}" : item.Quality;
+        tooltip.sizeDelta = new Vector2(338, item.CanTemper ? 106 : 86);
+        tooltipName.rectTransform.anchoredPosition = new Vector2(0, item.CanTemper ? 32 : 20);
+        tooltipQuality.rectTransform.anchoredPosition = new Vector2(0, item.CanTemper ? 8 : -9);
+        tooltipTemperingTrack.gameObject.SetActive(item.CanTemper);
+        if (item.CanTemper)
+        {
+            int progress = item.Level == ItemTempering.MaxLevel ? ItemTempering.Complete : item.Progress;
+            tooltipTemperingFill.anchorMax = new Vector2((float)progress / ItemTempering.Complete, 1f);
+            tooltipTemperingFill.offsetMax = Vector2.zero;
+            tooltipTemperingFill.GetComponent<Image>().color = Color.Lerp(item.QualityColor, Color.black, .35f);
+            tooltipTemperingText.text = $"Закалка  {ItemTempering.Percent(progress)}";
+        }
         tooltip.gameObject.SetActive(true);
         MoveTooltip(pointer);
     }

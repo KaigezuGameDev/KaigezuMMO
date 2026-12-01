@@ -161,8 +161,9 @@ public sealed class EquipmentLoadout
                 : null;
     }
 
-    public string Temper(Cell equipment, Cell catalyst, Func<bool> save)
+    public string Temper(Cell equipment, Cell catalyst, Func<bool> save, int roll, out bool instant)
     {
+        instant = false;
         Item item = equipment?.Content;
         Item reagent = catalyst?.Content;
         if (item == null || !item.CanTemper || !IsAvailable(equipment))
@@ -173,7 +174,8 @@ public sealed class EquipmentLoadout
             return $"Нужен катализатор качества «{item.Quality}».";
         int level = item.Level;
         int progress = item.Progress;
-        item.Progress += ItemTempering.Step(item.Grade);
+        bool proc = roll < ItemTempering.InstantChance(item.Grade);
+        item.Progress = proc ? ItemTempering.Complete : item.Progress + ItemTempering.Step(item.Grade);
         if (item.Progress >= ItemTempering.Complete)
         {
             item.Level++;
@@ -189,6 +191,7 @@ public sealed class EquipmentLoadout
             reagent.Count++;
             return "Сохранить закалку не удалось.";
         }
+        instant = proc;
         return null;
     }
 
