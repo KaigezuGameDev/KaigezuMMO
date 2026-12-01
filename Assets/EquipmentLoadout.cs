@@ -203,6 +203,22 @@ public sealed class EquipmentLoadout
         return null;
     }
 
+    public bool TryDiscard(Cell cell, Item expected, Func<bool> save)
+    {
+        if (cell?.Type != Slot.Inventory || expected == null || cell.Content != expected || !IsAvailable(cell))
+            return false;
+
+        cell.Content = null;
+        if (!save())
+        {
+            cell.Content = expected;
+            return false;
+        }
+
+        Changed?.Invoke();
+        return true;
+    }
+
     public bool TryTransfer(Cell source, Cell destination)
     {
         if (source == null || destination == null || source == destination || source.Content == null ||

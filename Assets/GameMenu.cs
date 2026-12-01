@@ -147,6 +147,12 @@ public sealed class GameMenu : MonoBehaviour
             SaveCharacter();
         GameBindings.RefreshInput();
         var keyboard = Keyboard.current;
+        if (characterEquipment?.IsDiscardConfirmationOpen == true)
+        {
+            if (keyboard?.escapeKey.wasPressedThisFrame == true)
+                characterEquipment.CancelDiscard();
+            return;
+        }
         if (adminConsole?.IsOpen == true)
         {
             if (keyboard?.backquoteKey.wasPressedThisFrame == true || keyboard?.escapeKey.wasPressedThisFrame == true)
@@ -268,7 +274,7 @@ public sealed class GameMenu : MonoBehaviour
             var skills = GetComponent<PlayerSkills>();
             var label = bindingsButton != null ? bindingsButton.GetComponentInChildren<Text>(true) : null;
             characterEquipment = CharacterEquipmentMenu.Create(canvas, transform, GetComponent<SwordEquipment>(),
-                skills != null ? skills.BasicAttackIcon : null, label != null ? label.font : null);
+                skills != null ? skills.BasicAttackIcon : null, label != null ? label.font : null, SaveCharacter);
         }
     }
 

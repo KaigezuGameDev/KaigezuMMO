@@ -50,6 +50,13 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     private Text tooltipTemperingText;
     private RectTransform ghost;
     private EquipmentLoadout.Cell source;
+    private EquipmentLoadout.Item draggedItem;
+    private RectTransform discardDialog;
+    private Text discardName;
+    private Text discardDetails;
+    private EquipmentLoadout.Cell discardCell;
+    private EquipmentLoadout.Item discardItem;
+    private System.Func<bool> saveCharacter;
     private RectTransform characterPanel;
     private RectTransform bagPanel;
     private RectTransform bagHeader;
@@ -57,6 +64,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
     public event System.Action AppearanceChanged;
 
     public string GrantItem(string name, int count) => loadout.GrantItem(name, count);
+    public bool IsDiscardConfirmationOpen => discardDialog != null && discardDialog.gameObject.activeInHierarchy;
 
     public IEnumerable<EquipmentLoadout.Cell> TemperingCells() =>
         EquipmentCells().Concat(loadout.Inventory.Take(loadout.Capacity));
@@ -87,13 +95,15 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         return true;
     }
 
-    public static CharacterEquipmentMenu Create(Canvas canvas, Transform player, SwordEquipment sword, Sprite icon, Font font)
+    public static CharacterEquipmentMenu Create(Canvas canvas, Transform player, SwordEquipment sword, Sprite icon, Font font,
+        System.Func<bool> saveCharacter)
     {
         var menuObject = new GameObject("Character Equipment", typeof(RectTransform), typeof(CharacterEquipmentMenu));
         menuObject.transform.SetParent(canvas.rootCanvas.transform, false);
         var menu = menuObject.GetComponent<CharacterEquipmentMenu>();
         menu.canvasRect = (RectTransform)canvas.rootCanvas.transform;
         menu.player = player;
+        menu.saveCharacter = saveCharacter;
         menu.sword = sword;
         menu.armor = player.GetComponentInChildren<ModularArmorVisual>();
         menu.font = font != null ? font : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -186,6 +196,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     private void ClosePanel(RectTransform panel)
     {
+        CancelDiscard();
         panel.gameObject.SetActive(false);
         HideTooltip();
         EndDrag();
@@ -252,6 +263,64 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         tooltipTemperingFill.GetComponent<Image>().raycastTarget = false;
         tooltipTemperingText = MakeText(tooltipTemperingTrack, "", Vector2.zero, 304, 23, 14, TextAnchor.MiddleCenter, Color.white, true);
         tooltip.gameObject.SetActive(false);
+        BuildDiscardDialog(layout);
+    }
+
+    private void BuildDiscardDialog(RectTransform layout)
+    {
+        discardDialog = Box(layout, "Подтверждение выбрасывания", Vector2.zero, Vector2.zero, new Color32(8, 13, 22, 135));
+        discardDialog.anchorMin = Vector2.zero;
+        discardDialog.anchorMax = Vector2.one;
+        discardDialog.offsetMin = discardDialog.offsetMax = Vector2.zero;
+        var panel = Box(discardDialog, "Выбросить предмет", Vector2.zero, new Vector2(414, 226), Surface);
+        var header = Box(panel, "Шапка", new Vector2(0, 89), new Vector2(414, 48), SlotBackground);
+        MakeText(header, "Выбросить предмет?", Vector2.zero, 390, 48, 23, TextAnchor.MiddleCenter, Color.white, true);
+        discardName = MakeText(panel, "", new Vector2(0, 26), 374, 50, 17, TextAnchor.MiddleCenter, Color.white, true);
+        discardName.supportRichText = false;
+        discardDetails = MakeText(panel, "", new Vector2(0, -23), 374, 38, 15, TextAnchor.MiddleCenter, Muted);
+        AddDiscardButton(panel, "Отмена", -89, SlotBackground, CancelDiscard);
+        AddDiscardButton(panel, "Выбросить", 89, new Color32(143, 43, 53, 255), ConfirmDiscard);
+        discardDialog.gameObject.SetActive(false);
+    }
+
+    private void AddDiscardButton(RectTransform panel, string title, float x, Color color, System.Action action)
+    {
+        var rect = Box(panel, title, new Vector2(x, -77), new Vector2(162, 42), color);
+        var button = rect.gameObject.AddComponent<Button>();
+        button.targetGraphic = rect.GetComponent<Image>();
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.onClick.AddListener(() => action());
+        MakeText(rect, title, Vector2.zero, 156, 42, 17, TextAnchor.MiddleCenter, Color.white, true);
+    }
+
+    private void RequestDiscard(EquipmentLoadout.Cell cell, EquipmentLoadout.Item item)
+    {
+        discardCell = cell;
+        discardItem = item;
+        HideTooltip();
+        discardName.text = item.Name;
+        discardName.color = item.QualityColor;
+        discardDetails.text = item.Count > 1 ? $"Будет выброшена вся стопка: {item.Count} шт." : "Предмет исчезнет из сумки.";
+        discardDialog.SetAsLastSibling();
+        discardDialog.gameObject.SetActive(true);
+    }
+
+    public void CancelDiscard()
+    {
+        discardCell = null;
+        discardItem = null;
+        if (discardDialog != null)
+            discardDialog.gameObject.SetActive(false);
+    }
+
+    private void ConfirmDiscard()
+    {
+        if (!IsDiscardConfirmationOpen)
+            return;
+        if (loadout.TryDiscard(discardCell, discardItem, saveCharacter))
+            CancelDiscard();
+        else
+            discardDetails.text = "Предмет выбросить не удалось.";
     }
 
     private void OnRectTransformDimensionsChange()
@@ -314,7 +383,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             if (e.button == PointerEventData.InputButton.Left)
                 loadout.TryTransfer(source, cell);
         });
-        AddEvent(trigger, EventTriggerType.EndDrag, _ => EndDrag());
+        AddEvent(trigger, EventTriggerType.EndDrag, FinishDrag);
     }
 
     private void QuickTransfer(EquipmentLoadout.Cell cell)
@@ -390,6 +459,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
         if (pointer.button != PointerEventData.InputButton.Left || cell.Content == null || ghost != null)
             return;
         source = cell;
+        draggedItem = cell.Content;
         HideTooltip();
         ghost = Box((RectTransform)transform, "Перенос предмета", Vector2.zero, new Vector2(45, 45), Color.white);
         var previewIcon = ghost.GetComponent<Image>();
@@ -406,12 +476,32 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
             ghost.position = point;
     }
 
+    private void FinishDrag(PointerEventData pointer)
+    {
+        var target = pointer.pointerCurrentRaycast.gameObject;
+        Vector2 position = pointer.position;
+        Camera camera = pointer.pressEventCamera;
+        if (pointer.button == PointerEventData.InputButton.Left && ghost != null &&
+            source?.Type == Slot.Inventory && draggedItem != null && source.Content == draggedItem &&
+            new Rect(0, 0, Screen.width, Screen.height).Contains(position) &&
+            (target == null || target.GetComponentInParent<Canvas>() == null) &&
+            !ContainsPointer(bagPanel, position, camera) && !ContainsPointer(characterPanel, position, camera))
+        {
+            RequestDiscard(source, draggedItem);
+        }
+        EndDrag();
+    }
+
+    private static bool ContainsPointer(RectTransform panel, Vector2 position, Camera camera) =>
+        panel.gameObject.activeInHierarchy && RectTransformUtility.RectangleContainsScreenPoint(panel, position, camera);
+
     private void EndDrag()
     {
         if (ghost != null)
             Destroy(ghost.gameObject);
         ghost = null;
         source = null;
+        draggedItem = null;
     }
 
     private void RefreshCells()
@@ -460,6 +550,7 @@ public sealed class CharacterEquipmentMenu : MonoBehaviour
 
     private void OnDisable()
     {
+        CancelDiscard();
         EndDrag();
         if (tooltip != null)
             HideTooltip();
