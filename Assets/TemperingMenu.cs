@@ -45,6 +45,9 @@ public sealed class TemperingMenu : MonoBehaviour
     private Text tooltipProgress;
     private CanvasGroup notice;
     private GameObject controls;
+    private RectTransform picker;
+    private RectTransform pickerRows;
+    private Text pickerTitle;
     private Image noticeIcon;
     private Text noticeText;
     private double noticeStartedAt;
@@ -78,6 +81,7 @@ public sealed class TemperingMenu : MonoBehaviour
         transform.SetAsLastSibling();
         marker.gameObject.SetActive(false);
         overlay.SetActive(true);
+        ClosePicker();
         CloseResult();
         Refresh();
     }
@@ -89,29 +93,90 @@ public sealed class TemperingMenu : MonoBehaviour
     }
 
     private EquipmentLoadout.Cell[] Candidates(bool gear) => equipmentMenu.TemperingCells()
-        .Where(cell => gear ? cell.Content?.CanTemper == true : cell.Content?.Fits == EquipmentLoadout.Slot.Catalyst).ToArray();
+        .Where(cell => gear
+            ? cell.Type != EquipmentLoadout.Slot.Inventory && cell.Content?.CanTemper == true
+            : cell.Type == EquipmentLoadout.Slot.Inventory && cell.Content?.Fits == EquipmentLoadout.Slot.Catalyst).ToArray();
 
     private void SelectMatchingCatalyst()
     {
-        var choices = Candidates(false);
-        catalyst = choices.FirstOrDefault(cell => cell.Content.Grade == equipment?.Content?.Grade) ?? choices.FirstOrDefault();
+        catalyst = Candidates(false).FirstOrDefault(cell => cell.Content.Grade == equipment?.Content?.Grade);
     }
 
-    private void Cycle(bool gear, int direction)
+    private void OpenPicker(bool gear)
     {
+        tooltip.gameObject.SetActive(false);
+        controls.SetActive(false);
+        picker.gameObject.SetActive(true);
+        pickerTitle.text = gear ? "Выбери надетый предмет" : "Выбери катализатор";
+        foreach (Transform child in pickerRows)
+        {
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
         var choices = Candidates(gear);
-        if (choices.Length == 0)
-            return;
-        int index = Array.IndexOf(choices, gear ? equipment : catalyst);
         if (gear)
         {
-            equipment = choices[(index + direction + choices.Length) % choices.Length];
-            SelectMatchingCatalyst();
+            if (choices.Length == 0)
+                Label(pickerRows, "Нет надетых вещей для закалки", new Vector2(0, 126), new Vector2(390, 40), 16, LabelColor);
+            for (int i = 0; i < choices.Length; i++)
+            {
+                var cell = choices[i];
+                AddPickerRow(i, cell.Content.Name, cell.Content.Icon, cell.Content.QualityColor, cell, true);
+            }
         }
         else
-            catalyst = choices[(index + direction + choices.Length) % choices.Length];
-        feedback.text = "";
-        Refresh();
+        {
+            foreach (ItemQuality grade in Enum.GetValues(typeof(ItemQuality)))
+            {
+                var matching = choices.Where(cell => cell.Content.Grade == grade).ToArray();
+                long total = matching.Sum(cell => (long)cell.Content.Count);
+                AddPickerRow((int)grade, $"{ItemTempering.CatalystName(grade)} · {total} шт.",
+                    ItemTempering.CatalystIcon(), ItemTempering.Color(grade), matching.FirstOrDefault(), false);
+            }
+        }
+    }
+
+    private void AddPickerRow(int index, string title, Sprite sprite, Color color, EquipmentLoadout.Cell cell, bool gear)
+    {
+        var row = MakeButton(pickerRows, title, new Vector2(0, 126 - index * 43), new Vector2(398, 39), () =>
+        {
+            if (cell?.Content == null)
+                return;
+            if (gear)
+            {
+                equipment = cell;
+                SelectMatchingCatalyst();
+            }
+            else
+                catalyst = cell;
+            feedback.text = "";
+            ClosePicker();
+            Refresh();
+        });
+        row.interactable = cell != null;
+        var label = row.GetComponentInChildren<Text>();
+        label.rectTransform.anchoredPosition = new Vector2(20, 0);
+        label.rectTransform.sizeDelta = new Vector2(334, 39);
+        label.fontSize = 16;
+        label.alignment = TextAnchor.MiddleLeft;
+        label.color = cell != null ? color : LabelColor;
+        var icon = Box((RectTransform)row.transform, "Иконка", new Vector2(-177, 0), new Vector2(31, 31), Color.white).GetComponent<Image>();
+        icon.sprite = sprite;
+        icon.enabled = sprite != null;
+        icon.preserveAspect = true;
+        icon.raycastTarget = false;
+        if (cell == null)
+            Box((RectTransform)row.transform, "Недоступно", Vector2.zero, new Vector2(398, 39),
+                new Color32(80, 84, 92, 170)).GetComponent<Image>().raycastTarget = false;
+    }
+
+    public bool ClosePicker()
+    {
+        bool wasOpen = picker.gameObject.activeSelf;
+        picker.gameObject.SetActive(false);
+        if (wasOpen)
+            controls.SetActive(true);
+        return wasOpen;
     }
 
     private bool CanTemperSelected =>
@@ -121,7 +186,7 @@ public sealed class TemperingMenu : MonoBehaviour
     private void StartAttempts(int count)
     {
         if (!IsVisible || !IsWithinReach || !CanTemperSelected ||
-            notice.gameObject.activeSelf ||
+            notice.gameObject.activeSelf || picker.gameObject.activeSelf ||
             Time.unscaledTimeAsDouble < nextAttemptAt)
             return;
         nextAttemptAt = Time.unscaledTimeAsDouble + AttemptInterval;
@@ -165,7 +230,8 @@ public sealed class TemperingMenu : MonoBehaviour
         UpdateIcon(catalystIcon, reagent);
         equipmentName.text = item == null ? "Нет снаряжения" : $"{item.Name}\n{equipmentMenu.TemperingLocation(equipment)}";
         equipmentName.color = item?.QualityColor ?? Color.white;
-        catalystName.text = reagent == null ? "Нет катализаторов" : $"{reagent.Name} · {reagent.Count} шт.";
+        catalystName.text = reagent != null ? $"{reagent.Name} · {reagent.Count} шт."
+            : item != null ? $"{ItemTempering.CatalystName(item.Grade)} · 0 шт." : "Выбери катализатор";
         catalystName.color = reagent?.QualityColor ?? Color.white;
         bool canLevel = item != null && item.Level < ItemTempering.MaxLevel;
         int value = item == null ? 0 : canLevel ? item.Progress : ItemTempering.Complete;
@@ -349,6 +415,13 @@ public sealed class TemperingMenu : MonoBehaviour
         noticeText.fontStyle = FontStyle.Bold;
         MakeButton(noticePanel, "Продолжить", new Vector2(0, -166), new Vector2(218, 42), CloseResult);
         noticePanel.gameObject.SetActive(false);
+        picker = Box(window, "Список выбора", new Vector2(0, -25), new Vector2(460, 416), PanelColor);
+        pickerTitle = Label(picker, "", new Vector2(0, 170), new Vector2(420, 40), 20, Color.white);
+        pickerTitle.fontStyle = FontStyle.Bold;
+        pickerRows = Box(picker, "Варианты", Vector2.zero, new Vector2(430, 300), Color.clear);
+        pickerRows.GetComponent<Image>().raycastTarget = false;
+        MakeButton(picker, "Назад", new Vector2(0, -171), new Vector2(180, 39), () => ClosePicker());
+        picker.gameObject.SetActive(false);
         overlay.SetActive(false);
     }
 
@@ -356,6 +429,10 @@ public sealed class TemperingMenu : MonoBehaviour
     {
         Label(panel, name, new Vector2(0, y + 46), new Vector2(200, 26), 16, LabelColor);
         var border = Box(panel, name, new Vector2(0, y), new Vector2(56, 56), FrameColor);
+        var button = border.gameObject.AddComponent<Button>();
+        button.targetGraphic = border.GetComponent<Image>();
+        button.navigation = new Navigation { mode = Navigation.Mode.None };
+        button.onClick.AddListener(() => OpenPicker(gear));
         var slot = Box(border, "Слот", Vector2.zero, new Vector2(52, 52), HeaderColor);
         var icon = Box(slot, "Иконка", Vector2.zero, new Vector2(44, 44), Color.clear).GetComponent<Image>();
         icon.preserveAspect = true;
@@ -368,8 +445,6 @@ public sealed class TemperingMenu : MonoBehaviour
         var exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
         exit.callback.AddListener(_ => tooltip.gameObject.SetActive(false));
         events.triggers.Add(exit);
-        MakeButton(panel, "‹", new Vector2(-60, y), new Vector2(40, 40), () => Cycle(gear, -1));
-        MakeButton(panel, "›", new Vector2(60, y), new Vector2(40, 40), () => Cycle(gear, 1));
         return icon;
     }
 

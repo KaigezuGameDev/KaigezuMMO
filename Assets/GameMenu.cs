@@ -163,7 +163,7 @@ public sealed class GameMenu : MonoBehaviour
         }
         if (tempering != null && tempering.IsVisible)
         {
-            if (Keyboard.current?.escapeKey.wasPressedThisFrame == true)
+            if (Keyboard.current?.escapeKey.wasPressedThisFrame == true && !tempering.ClosePicker())
                 Resume();
             return;
         }
